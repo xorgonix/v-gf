@@ -1,0 +1,114 @@
+{{ define "content" }}
+<div class="max-w-4xl mx-auto">
+    <div class="text-center mb-12">
+        <h1 class="text-3xl font-bold text-base-content mb-4">Privacy Policy</h1>
+        <p class="text-base-content/70">Last updated: {{ .Date }}</p>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">1. Introduction</h2>
+            <p class="mt-2 text-sm">
+                Virtual Date Copilot ("we", "us", or "the app") is committed to protecting your privacy.
+                This Privacy Policy describes how we collect, use, and disclose your information when you use our application.
+            </p>
+            <p class="mt-4 text-sm">
+                We comply with:
+            </p>
+            <ul class="list-disc list-inside mt-2 text-sm text-base-content/80">
+                <li>The EU General Data Protection Regulation (GDPR)</li>
+                <li>The California Consumer Privacy Act (CCPA / CPRA)</li>
+                <li>The Canadian Personal Information Protection and Electronic Documents Act (PIPEDA)</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">2. What We Collect</h2>
+            <ul class="list-disc list-inside mt-2 text-sm space-y-1 text-base-content/80">
+                <li><strong>Messages you send and receive</strong> — stored locally in SQLite database (pb_data/db.sqlite)</li>
+                <li><strong>Session state (chemistry scores)</strong> — stored locally</li>
+                <li><strong>Guest auth token</strong> — stored as an HTTP-only cookie, never shared</li>
+                <li><strong>IP address</strong> — logged by the server for debugging; not persisted or analyzed</li>
+            </ul>
+            <p class="mt-4 text-sm text-base-content/80">
+                <strong>We collect no personal identifiers, cookies for tracking, analytics scripts, or usage telemetry.</strong>
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">3. What We Do NOT Do</h2>
+            <ul class="list-disc list-inside mt-2 text-sm space-y-1 text-base-content/80">
+                <li>We do <strong>not</strong> transmit data to any external server</li>
+                <li>We do <strong>not</strong> use analytics, advertising, or social media trackers</li>
+                <li>We do <strong>not</strong> store or process your data in the cloud</li>
+                <li>We do <strong>not</strong> sell, share, or rent your information to third parties</li>
+                <li>We do <strong>not</strong> use persistent tracking cookies beyond session auth</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">4. Cookies</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                The app uses exactly <strong>two HTTP-only cookies</strong>:
+            </p>
+            <ul class="list-disc list-inside mt-2 text-sm space-y-1 text-base-content/80">
+                <li><strong>auth_token</strong> — JWT-based token for guest authentication (expires: 7 days, auto-refreshed on visit)</li>
+                <li><strong>session_id</strong> — identifies the current conversation session (expires: session end)</li>
+            </ul>
+            <p class="mt-4 text-sm text-base-content/80">
+                These are strictly <strong>necessary cookies</strong> for the application's core functionality (CCPA exemption).
+                No third-party cookies, no analytics cookies, no consent banner required.
+            </p>
+            <p class="mt-2 text-sm text-base-content/80">
+                See our full <a href="/cookies" class="link link-primary">Cookie Policy</a>.
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">5. Your Rights</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                Under GDPR, CCPA, and PIPEDA, you have the right to:
+            </p>
+            <ul class="list-disc list-inside mt-2 text-sm space-y-1 text-base-content/80">
+                <li><strong>Access</strong> your data — it's in pb_data/db.sqlite, readable with any SQLite tool</li>
+                <li><strong>Deletion</strong> — delete pb_data/ folder to erase all session messages and state</li>
+                <li><strong>Portability</strong> — your data is in standard SQLite, fully portable</li>
+                <li><strong>No discrimination</strong> — you may exercise these rights without penalty</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">6. Data Retention</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                Messages and session state are retained indefinitely in your local SQLite database until you delete the pb_data/ folder.
+                We do not enforce automatic deletion, as this is a local-first application.
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">7. Contact Us</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                For privacy questions, data requests, or deletion requests under GDPR/CCPA/PIPEDA,
+                contact us at: <code>privacy@virtual-date-copilot.local</code> (or open an issue on GitHub).
+            </p>
+        </div>
+    </div>
+
+    <div class="text-center mt-8">
+        <a href="/terms" class="btn btn-ghost btn-sm">Terms of Service</a>
+        <a href="/cookies" class="btn btn-ghost btn-sm">Cookie Policy</a>
+    </div>
+</div>
+{{ end }}

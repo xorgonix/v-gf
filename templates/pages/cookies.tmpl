@@ -1,0 +1,87 @@
+{{ define "content" }}
+<div class="max-w-4xl mx-auto">
+    <div class="text-center mb-12">
+        <h1 class="text-3xl font-bold text-base-content mb-4">Cookie Policy</h1>
+        <p class="text-base-content/70">Last updated: {{ .Date }}</p>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">What Cookies This App Uses</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                Virtual Date Copilot uses exactly <strong>two (2) HTTP-only cookies</strong> — both are <strong>strictly necessary</strong>
+                for the app's core functionality. They are not used for tracking, profiling, advertising, or analytics.
+            </p>
+        </div>
+    </div>
+
+    <div class="overflow-x-auto">
+        <table class="table table-zebra w-full">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Purpose</th>
+                    <th>Type</th>
+                    <th>Duration</th>
+                    <th>Third Party?</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><code>auth_token</code></td>
+                    <td>Guest authentication — identifies you across requests so your chat sessions persist</td>
+                    <td>Strictly necessary</td>
+                    <td>7 days (MaxAge=604800)</td>
+                    <td>No</td>
+                </tr>
+                <tr>
+                    <td><code>session_id</code></td>
+                    <td>Identifies the current conversation session so messages route to the correct chat</td>
+                    <td>Strictly necessary</td>
+                    <td>Session (deleted on browser close)</td>
+                    <td>No</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mt-8">
+        <div class="card-body">
+            <h2 class="card-title">Do I Need to Consent?</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                <strong>No.</strong> Under GDPR Article 6(1)(b) and the ePrivacy Directive, cookies that are strictly necessary
+                for delivering a service explicitly requested by the user are exempt from consent requirements.
+                These cookies enable you to log in (automatically) and maintain your chat session — without them,
+                the app cannot function.
+            </p>
+            <p class="mt-4 text-sm text-base-content/80">
+                We do not use any non-essential cookies (no analytics, no advertising, no social widgets, no performance tracking).
+                This means there is no cookie consent banner and no option to opt out — because there is nothing to opt out of.
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mt-8">
+        <div class="card-body">
+            <h2 class="card-title">How to Delete or Manage These Cookies</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                Since all data is local, deletion is trivial:
+            </p>
+            <ol class="list-decimal list-inside mt-2 text-sm space-y-1 text-base-content/80">
+                <li><strong>Delete session cookies only:</strong> Clear your browser's cookies for <code>localhost:8090</code> or <code>127.0.0.1</code>.</li>
+                <li><strong>Delete all data:</strong> Stop the server and delete the <code>pb_data/</code> folder from your project directory.</li>
+                <li><strong>Start fresh:</strong> Restart the app — the guest user and all data will be recreated from scratch.</li>
+            </ol>
+            <p class="mt-4 text-sm text-base-content/80">
+                Under CCPA/CPRA, the right to delete includes all data stored in the SQLite database.
+                See our full <a href="/privacy" class="link link-primary">Privacy Policy</a>.
+            </p>
+        </div>
+    </div>
+
+    <div class="text-center mt-8">
+        <a href="/privacy" class="btn btn-ghost btn-sm">Privacy Policy</a>
+        <a href="/terms" class="btn btn-ghost btn-sm">Terms of Service</a>
+    </div>
+</div>
+{{ end }}

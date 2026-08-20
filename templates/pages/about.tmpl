@@ -1,0 +1,68 @@
+{{ define "content" }}
+<div class="max-w-4xl mx-auto">
+    <div class="text-center mb-12">
+        <h1 class="text-3xl font-bold text-base-content mb-4">About Virtual Date Copilot</h1>
+        <p class="text-base-content/70 max-w-2xl mx-auto">
+            A single developer's experiment in building emotionally intelligent AI personas that feel real enough to practice dating with — entirely on your local machine.
+        </p>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">Why This Exists</h2>
+            <p class="mt-2">
+                Dating conversations are a skill — and skills need practice without real-world consequences.
+                This project started as a question: what if you could rehearse the most uncomfortable 10 minutes of your week
+                with someone who gives you honest feedback, never judges your stammering, and won't ghost you afterward?
+            </p>
+            <p class="mt-4">
+                Luna, the first persona, was modeled after real dating coaches' advice: she's playfully skeptical,
+                notices everything, and rewards genuine curiosity over rehearsed lines.
+            </p>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body">
+                <h2 class="card-title">Built With</h2>
+                <ul class="mt-2 space-y-2 text-sm">
+                    <li><span class="tech-badge">Go 1.25</span> — Backend and workflow engine</li>
+                    <li><span class="tech-badge">PocketBase v0.39</span> — Embedded SQLite + Auth + API</li>
+                    <li><span class="tech-badge">PocketFlowGo</span> — 4-node conversation pipeline</li>
+                    <li><span class="tech-badge">HTMX</span> — Server-rendered, no JS framework</li>
+                    <li><span class="tech-badge">DaisyUI 5</span> + <span class="tech-badge">Tailwind CSS 4</span></li>
+                    <li><span class="tech-badge">LM Studio</span> — Local LLM inference (OpenAI-compatible API)</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body">
+                <h2 class="card-title">Philosophy</h2>
+                <p class="mt-2 text-sm">
+                    <strong>Privacy first.</strong> Everything runs on your machine. No cloud calls,
+                    no telemetry, no data harvesting. Your embarrassing date practice stays yours.
+                </p>
+                <p class="mt-4 text-sm">
+                    <strong>Safety by design.</strong> The personas are designed to redirect harmful,
+                    inappropriate, or degrading prompts into neutral topics — not to be insulted or abused.
+                </p>
+                <p class="mt-4 text-sm">
+                    <strong>Skill, not replacement.</strong> This is a training tool, not a substitute
+                    for genuine human connection.
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <div class="text-center mt-12">
+        <p class="text-base-content/50 text-sm">
+            Created by a developer who has been on too many bad dates and wanted to fix that.
+        </p>
+        <div class="mt-4">
+            <a href="/features" class="btn btn-ghost">See Features →</a>
+        </div>
+    </div>
+</div>
+{{ end }}

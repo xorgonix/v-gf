@@ -1,0 +1,80 @@
+{{ define "content" }}
+<div class="max-w-4xl mx-auto">
+    <div class="text-center mb-12">
+        <h1 class="text-3xl font-bold text-base-content mb-4">⚙️ Settings</h1>
+        <p class="text-base-content/70">Configure your AI model, scenarios, and persona defaults.</p>
+    </div>
+
+    <div class="space-y-8">
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body">
+                <h2 class="card-title">LLM Configuration</h2>
+                <p class="text-sm text-base-content/70">
+                    The app uses LM Studio (or any OpenAI-compatible endpoint). These settings are live-read from <code>config.json</code>.
+                </p>
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4 text-center">
+                    <div class="stat-card">
+                        <div class="stat-value text-sm">{{ .LLMBaseURL }}</div>
+                        <div class="stat-label">API Endpoint</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value text-sm">{{ .LLModel }}</div>
+                        <div class="stat-label">Model</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value text-sm">✓</div>
+                        <div class="stat-label">Local Only</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value text-sm">0 ms</div>
+                        <div class="stat-label">Upload</div>
+                    </div>
+                </div>
+                <p class="text-xs text-base-content/50 mt-3">
+                    To change the model or endpoint, edit <code>config.json</code> in the project root, then restart the server.
+                </p>
+            </div>
+        </div>
+
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body">
+                <h2 class="card-title">Available Personas</h2>
+                <p class="text-sm text-base-content/70 mb-3">All personas are seeded and editable via the admin panel.</p>
+                <div class="space-y-2">
+                    {{ range .Personas }}
+                    <div class="flex justify-between items-center p-2 bg-base-200/30 rounded">
+                        <span><strong>{{ .Name }}</strong> <span class="text-xs text-base-content/50">— {{ .Archetype }}</span></span>
+                        <a href="/" class="btn btn-ghost btn-sm">Start a Date</a>
+                    </div>
+                    {{ end }}
+                </div>
+            </div>
+        </div>
+
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body">
+                <h2 class="card-title">Default Scenario</h2>
+                <p class="text-sm text-base-content/70 mb-3">The scenario context sent to the LLM (e.g., "Coffee Shop", "Art Gallery").</p>
+                <select class="select select-bordered w-full" disabled>
+                    <option>Coffee Shop (current default)</option>
+                </select>
+                <p class="text-xs text-base-content/50 mt-2">
+                    Scenario selection is configured in the session creation form. Add more via the Admin Panel.
+                </p>
+            </div>
+        </div>
+
+        <div class="card bg-base-200/30 border border-base-300">
+            <div class="card-body">
+                <h2 class="card-title">Data Management</h2>
+                <div class="flex gap-4 flex-wrap">
+                    <a href="/_/" class="btn btn-outline btn-sm">Open Admin Panel</a>
+                </div>
+                <p class="text-xs text-base-content/50 mt-2">
+                    All session data is stored locally in <code>pb_data/db.sqlite</code>. Deleting this folder erases all messages and state.
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+{{ end }}

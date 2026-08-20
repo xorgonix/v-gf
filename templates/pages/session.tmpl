@@ -1,0 +1,86 @@
+{{ define "content" }}
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <div class="lg:col-span-8 flex flex-col h-[80vh] bg-base-100 rounded-2xl shadow-xl p-4 border border-base-300">
+        <div id="chat-messages" class="flex-grow overflow-y-auto space-y-4 p-2">
+            {{ range .Messages }}
+            {{ if eq .Sender "user" }}
+            <div class="chat chat-end">
+                <div class="chat-bubble chat-bubble-primary">{{ .Content }}</div>
+            </div>
+            {{ else }}
+            <div class="chat chat-start">
+                <div class="chat-header text-xs opacity-50 mb-1">{{ $.PersonaName }}</div>
+                <div class="chat-bubble">{{ .Content }}</div>
+            </div>
+            {{ end }}
+            {{ end }}
+        </div>
+
+        <form hx-post="/session/{{ .SessionID }}/message"
+              hx-target="#chat-messages"
+              hx-swap="beforeend"
+              hx-on::after-request="this.reset()"
+              class="flex gap-2 mt-4 pt-2 border-t border-base-300">
+            <input type="text" name="content" placeholder="Say something..." required
+                   class="input input-bordered flex-grow" autocomplete="off"
+                   hx-disable="after-request" />
+            <button type="submit" class="btn btn-primary">Send</button>
+        </form>
+    </div>
+
+    <div class="lg:col-span-4 space-y-6">
+        <div class="card bg-base-100 shadow-xl border border-base-300" id="chemistry-hud">
+            <div class="card-body">
+                <h3 class="card-title text-sm uppercase tracking-wider text-base-content/60">Date Chemistry</h3>
+                <div class="space-y-3 mt-2">
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span>Warmth</span>
+                            <span class="font-mono">{{ .State.Warmth }}/10</span>
+                        </div>
+                        <progress class="progress progress-success w-full" value="{{ .State.Warmth }}" max="10"></progress>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span>Trust</span>
+                            <span class="font-mono">{{ .State.Trust }}/10</span>
+                        </div>
+                        <progress class="progress progress-info w-full" value="{{ .State.Trust }}" max="10"></progress>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span>Flirtation</span>
+                            <span class="font-mono">{{ .State.Flirtation }}/10</span>
+                        </div>
+                        <progress class="progress progress-secondary w-full" value="{{ .State.Flirtation }}" max="10"></progress>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span>Irritation</span>
+                            <span class="font-mono">{{ .State.Irritation }}/10</span>
+                        </div>
+                        <progress class="progress progress-error w-full" value="{{ .State.Irritation }}" max="10"></progress>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card bg-neutral text-neutral-content shadow-xl">
+            <div class="card-body p-4">
+                <h3 class="card-title text-xs uppercase tracking-wider text-neutral-400">Persona's Internal Thoughts</h3>
+                <p id="thought-monologue" class="text-sm italic text-warning mt-2">
+                    "She seems interested, but guarded..."
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+{{ end }}
+
+{{ define "head" }}
+<style>
+    #chat-messages::-webkit-scrollbar { width: 4px; }
+    #chat-messages::-webkit-scrollbar-track { background: transparent; }
+    #chat-messages::-webkit-scrollbar-thumb { background-color: rgba(128,128,128,0.3); border-radius: 2px; }
+</style>
+{{ end }}

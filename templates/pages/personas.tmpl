@@ -1,0 +1,59 @@
+{{ define "content" }}
+<div class="max-w-6xl mx-auto">
+    <div class="flex flex-col md:flex-row justify-between items-center gap-4 mb-8">
+        <div>
+            <h1 class="text-3xl font-bold text-base-content mb-1">Meet Your Personas</h1>
+            <p class="text-base-content/70 text-sm">
+                Each persona has a unique personality, voice, baseline scores, and internal monologue style.
+            </p>
+        </div>
+        <div>
+            <a href="/personas/new" class="btn btn-primary">
+                ✨ Build Custom Persona
+            </a>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {{ range .Personas }}
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body">
+                <h2 class="card-title">{{ .Name }}</h2>
+                <p class="text-sm text-base-content/60 mb-2">{{ .Archetype }}</p>
+                {{ if .AvatarURL }}
+                <div class="avatar mb-3">
+                    <div class="w-20 rounded-full">
+                        <img src="{{ .AvatarURL }}" alt="{{ .Name }}" />
+                    </div>
+                </div>
+                {{ end }}
+                <p class="text-sm text-base-content/80 mb-3">{{ .Bio }}</p>
+
+                {{ if .Config.DepthScore }}
+                <div class="text-xs text-base-content/50 space-y-1">
+                    <div><strong>Emotional Depth:</strong> {{ .Config.DepthScore }}/10</div>
+                    <div><strong>Defensiveness:</strong> {{ .Config.DefensivenessScore }}/10</div>
+                    <div><strong>Vocabulary richness:</strong> {{ .Config.DensityScore }}/10</div>
+                    <div><strong>Speech effort:</strong> {{ .Config.EffortScore }}/10</div>
+                </div>
+                {{ end }}
+
+                <div class="card-actions justify-end mt-4">
+                    <form method="POST" action="/session/new" hx-post="/session/new" hx-push-url="true">
+                        <input type="hidden" name="persona" value="{{ .ID }}" />
+                        <input type="hidden" name="scenario" value="Coffee Shop" />
+                        <button type="submit" class="btn btn-primary btn-sm">Start Date</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+        {{ end }}
+
+        {{ if not .Personas }}
+        <div class="md:col-span-2 lg:col-span-3 text-center py-12">
+            <p class="text-base-content/60">No personas found. Create one via the PocketBase admin panel at <code>/_/</code>.</p>
+        </div>
+        {{ end }}
+    </div>
+</div>
+{{ end }}

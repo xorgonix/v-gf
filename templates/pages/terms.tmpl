@@ -1,0 +1,123 @@
+{{ define "content" }}
+<div class="max-w-4xl mx-auto">
+    <div class="text-center mb-12">
+        <h1 class="text-3xl font-bold text-base-content mb-4">Terms of Service</h1>
+        <p class="text-base-content/70">Last updated: {{ .Date }}</p>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">1. License</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                Virtual Date Copilot is provided under the <strong>MIT License</strong>. You may use, modify, and distribute
+                the software freely for personal, educational, or commercial purposes, provided the original copyright
+                notice and permission notice appear in all copies.
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">2. No Warranty</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+                TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+                AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+                TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">3. User Conduct</h2>
+            <p class="mt-2 text-sm text-base-content/80 mb-2">By using this application, you agree not to:</p>
+            <ul class="list-disc list-inside mt-2 text-sm space-y-1 text-base-content/80">
+                <li>Use the app for any purpose prohibited by law or regulation</li>
+                <li>Attempt to exploit, hack, or abuse the persona engine for harassment or harmful roleplay</li>
+                <li>Reverse-engineer or redistribute the embedded LLM model files</li>
+                <li>Use the software to generate content that violates third-party intellectual property rights</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">4. External Services</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                This application integrates with <strong>LM Studio</strong> (or any OpenAI-compatible API endpoint configured in <code>config.json</code>).
+                Any data sent to LM Studio is transmitted according to LM Studio's own terms. By configuring the app to use
+                a cloud-based LLM provider (not recommended), you accept responsibility for complying with that provider's data policies.
+                The default configuration uses <code>http://127.0.0.1:1234/v1</code> — entirely local. The app does <strong>not</strong>
+                bundle, host, or proxy any cloud LLM calls. You must configure your own endpoint.
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">5. Intellectual Property</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                The "Virtual Date Copilot" name, logos, and persona characters (including "Luna") are the property of the project maintainer.
+                The underlying code is MIT-licensed. Persona names and personalities are illustrative and not trademarked.
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">6. Data Ownership</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                All messages, state data, and conversation logs stored in your local <code>pb_data/</code> directory
+                are your property. You own the data you generate. By design, the app does not collect, transmit, or
+                store your data on any external server.
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">7. Governing Law</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                This software is distributed without a specific governing law. As an open-source project, it is provided
+                freely without a contractual relationship between the user and the maintainer.
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">8. Changes to Terms</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                This is an open-source software project. These Terms of Service are provided for informational purposes.
+                The maintainers may update this document at any time. Continued use of the software after changes constitutes
+                acceptance of the revised terms.
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mt-8">
+        <div class="card-body">
+            <h2 class="card-title">9. Third-Party Open Source Licenses</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                This software depends on the following open-source projects:
+            </p>
+            <ul class="list-disc list-inside mt-2 text-sm space-y-1 text-base-content/80">
+                <li><strong>PocketBase</strong> (MIT License) — embedded database and API server</li>
+                <li><strong>PocketFlowGo</strong> (MIT License) — workflow engine for conversation pipeline</li>
+                <li><strong>HTMX</strong> (MIT License) — server-side rendering and partial updates</li>
+                <li><strong>DaisyUI</strong> (MIT License) — Tailwind CSS component library</li>
+                <li><strong>Tailwind CSS</strong> (MIT License) — utility-first CSS framework</li>
+            </ul>
+            <p class="mt-4 text-sm text-base-content/80">
+                You can review the full license texts in <code>go.sum</code> and the dependency <code>node_modules</code> directories.
+            </p>
+        </div>
+    </div>
+
+    <div class="text-center mt-8">
+        <a href="/privacy" class="btn btn-ghost btn-sm">Privacy Policy</a>
+        <a href="/cookies" class="btn btn-ghost btn-sm">Cookie Policy</a>
+    </div>
+</div>
+{{ end }}

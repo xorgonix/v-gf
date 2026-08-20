@@ -1,0 +1,12 @@
+{
+  "name": "virtual-date-copilot-deck",
+  "version": "1.0.0",
+  "description": "reveal.js product deck for Virtual Date Copilot",
+  "scripts": {
+    "start": "npx serve ./lib -l 1940",
+    "dev": "npx serve . -l 1940"
+  },
+  "dependencies": {
+    "reveal.js": "^5.0.0"
+  }
+}

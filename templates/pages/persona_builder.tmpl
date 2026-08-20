@@ -1,0 +1,533 @@
+{{ define "content" }}
+<div class="max-w-6xl mx-auto">
+    <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
+        <div>
+            <h1 class="text-3xl font-bold text-base-content mb-1">✨ Custom Persona Builder</h1>
+            <p class="text-base-content/70 text-sm">Craft any AI dating partner — from smooth heartbreakers and dominants to chaotic gremlins and sweet subs.</p>
+        </div>
+        <div class="flex gap-2">
+            <a href="/personas" class="btn btn-ghost btn-sm">← Back to Personas</a>
+        </div>
+    </div>
+
+    <!-- Quick Preset Selector categorized -->
+    <div class="card bg-base-100 shadow-lg border border-base-300 p-4 mb-8">
+        <div class="space-y-3">
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="badge badge-error badge-sm uppercase font-bold tracking-wider">🔥 Spicy & Edge:</span>
+                <button type="button" class="btn btn-xs btn-outline btn-warning" onclick="loadPreset('fuckboy')">😈 Damian (Fuckboy / Player - M)</button>
+                <button type="button" class="btn btn-xs btn-outline btn-error" onclick="loadPreset('wildcard')">⚡ Roxy (Chaotic Gremlin - F)</button>
+                <button type="button" class="btn btn-xs btn-outline btn-secondary" onclick="loadPreset('domme')">👑 Vesper (Dominatrix - F)</button>
+                <button type="button" class="btn btn-xs btn-outline btn-primary" onclick="loadPreset('dom_male')">🦁 Victor (Alpha Dom - M)</button>
+                <button type="button" class="btn btn-xs btn-outline btn-accent" onclick="loadPreset('narc_fem')">🎭 Serena (Covert Narcissist - F)</button>
+                <button type="button" class="btn btn-xs btn-outline btn-info" onclick="loadPreset('narc_male')">🥀 Adrian (Brooding Narc - M)</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="badge badge-success badge-sm uppercase font-bold tracking-wider">🌸 Soft & Subs:</span>
+                <button type="button" class="btn btn-xs btn-outline btn-success" onclick="loadPreset('sub_fem')">🥺 Lily (Soft Sub / Flustered - F)</button>
+                <button type="button" class="btn btn-xs btn-outline btn-warning" onclick="loadPreset('sub_male')">🐶 Toby (Golden Retriever Sub - M)</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="badge badge-neutral badge-sm uppercase font-bold tracking-wider">☕ Classics:</span>
+                <button type="button" class="btn btn-xs btn-outline" onclick="loadPreset('artist')">🎨 Camille (Enigmatic Sculptor - F)</button>
+                <button type="button" class="btn btn-xs btn-outline" onclick="loadPreset('flirt')">✨ Chloe (High-Energy Flirt - F)</button>
+                <button type="button" class="btn btn-xs btn-outline" onclick="loadPreset('academic')">📚 Julian (Witty Historian - M)</button>
+                <button type="button" class="btn btn-xs btn-outline" onclick="loadPreset('cool')">🍸 Zane (Cool & Unbothered - M)</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <!-- Form Column (7 cols) -->
+        <div class="lg:col-span-7">
+            <form id="persona-form" method="POST" action="/personas/new" class="space-y-6">
+                <!-- Section 1: Basic Identity -->
+                <div class="card bg-base-100 shadow-xl border border-base-300">
+                    <div class="card-body">
+                        <h2 class="card-title text-lg border-b border-base-300 pb-2">1. Identity & Appearance</h2>
+                        
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-2">
+                            <div class="form-control">
+                                <label class="label"><span class="label-text font-medium">Persona Name *</span></label>
+                                <input type="text" id="name" name="name" placeholder="e.g. Damian" required
+                                       class="input input-bordered w-full" oninput="updatePreview()" />
+                            </div>
+                            <div class="form-control">
+                                <label class="label"><span class="label-text font-medium">Archetype / Vibe *</span></label>
+                                <input type="text" id="archetype" name="archetype" placeholder="e.g. Smooth Player / Heartbreaker" required
+                                       class="input input-bordered w-full" oninput="updatePreview()" />
+                            </div>
+                        </div>
+
+                        <div class="form-control mt-4">
+                            <label class="label"><span class="label-text font-medium">Avatar Image URL</span></label>
+                            <input type="url" id="avatar_url" name="avatar_url" placeholder="https://i.pravatar.cc/150?img=11"
+                                   class="input input-bordered w-full" oninput="updatePreview()" />
+                            <div class="flex flex-wrap items-center gap-1.5 mt-2">
+                                <span class="text-xs text-base-content/50 mr-1">Quick Avatars:</span>
+                                <button type="button" class="btn btn-xs btn-ghost" onclick="setAvatar('https://i.pravatar.cc/150?img=11')">👨 Damian</button>
+                                <button type="button" class="btn btn-xs btn-ghost" onclick="setAvatar('https://i.pravatar.cc/150?img=26')">👩 Roxy</button>
+                                <button type="button" class="btn btn-xs btn-ghost" onclick="setAvatar('https://i.pravatar.cc/150?img=49')">👩 Vesper</button>
+                                <button type="button" class="btn btn-xs btn-ghost" onclick="setAvatar('https://i.pravatar.cc/150?img=33')">🧔 Victor</button>
+                                <button type="button" class="btn btn-xs btn-ghost" onclick="setAvatar('https://i.pravatar.cc/150?img=24')">👧 Lily</button>
+                                <button type="button" class="btn btn-xs btn-ghost" onclick="setAvatar('https://i.pravatar.cc/150?img=15')">👱 Toby</button>
+                                <button type="button" class="btn btn-xs btn-ghost" onclick="setAvatar('https://i.pravatar.cc/150?img=38')">👩 Serena</button>
+                                <button type="button" class="btn btn-xs btn-ghost" onclick="setAvatar('https://i.pravatar.cc/150?img=68')">👨 Adrian</button>
+                            </div>
+                        </div>
+
+                        <div class="form-control mt-4">
+                            <label class="label"><span class="label-text font-medium">Bio & Background *</span></label>
+                            <textarea id="bio" name="bio" rows="3" placeholder="Describe their job, lifestyle, mindset, and conversational habits..." required
+                                      class="textarea textarea-bordered w-full" oninput="updatePreview()"></textarea>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section 2: Psychological Traits (Sliders) -->
+                <div class="card bg-base-100 shadow-xl border border-base-300">
+                    <div class="card-body">
+                        <h2 class="card-title text-lg border-b border-base-300 pb-2">2. Psychological Profile (0–10)</h2>
+                        <p class="text-xs text-base-content/60 mb-4">Configures the emotional engine, boundary checks, and tone dynamics.</p>
+
+                        <div class="space-y-4">
+                            <!-- Depth -->
+                            <div>
+                                <div class="flex justify-between text-sm mb-1">
+                                    <span class="font-medium">Emotional Depth</span>
+                                    <span class="font-mono text-primary font-bold" id="depth_val">5/10</span>
+                                </div>
+                                <input type="range" min="1" max="10" value="5" class="range range-primary range-sm" 
+                                       id="depth_score" name="depth_score" oninput="updateSlider('depth_score', 'depth_val'); updatePreview();" />
+                                <div class="flex justify-between text-[10px] text-base-content/50 px-1">
+                                    <span>Superficial / Casual Banter</span>
+                                    <span>Intense Existential Depth</span>
+                                </div>
+                            </div>
+
+                            <!-- Defensiveness -->
+                            <div>
+                                <div class="flex justify-between text-sm mb-1">
+                                    <span class="font-medium">Defensiveness / Guardedness</span>
+                                    <span class="font-mono text-warning font-bold" id="def_val">6/10</span>
+                                </div>
+                                <input type="range" min="1" max="10" value="6" class="range range-warning range-sm" 
+                                       id="defensiveness_score" name="defensiveness_score" oninput="updateSlider('defensiveness_score', 'def_val'); updatePreview();" />
+                                <div class="flex justify-between text-[10px] text-base-content/50 px-1">
+                                    <span>Easily Trusting / Submissive</span>
+                                    <span>High Walls / Dominant / Guarded</span>
+                                </div>
+                            </div>
+
+                            <!-- Expressiveness -->
+                            <div>
+                                <div class="flex justify-between text-sm mb-1">
+                                    <span class="font-medium">Expressiveness / Energy</span>
+                                    <span class="font-mono text-secondary font-bold" id="exp_val">7/10</span>
+                                </div>
+                                <input type="range" min="1" max="10" value="7" class="range range-secondary range-sm" 
+                                       id="expressiveness_score" name="expressiveness_score" oninput="updateSlider('expressiveness_score', 'exp_val'); updatePreview();" />
+                                <div class="flex justify-between text-[10px] text-base-content/50 px-1">
+                                    <span>Deadpan / Stoic / Cold</span>
+                                    <span>Flirtatious / High Energy / Electric</span>
+                                </div>
+                            </div>
+
+                            <!-- Effort -->
+                            <div>
+                                <div class="flex justify-between text-sm mb-1">
+                                    <span class="font-medium">Conversation Effort</span>
+                                    <span class="font-mono text-info font-bold" id="eff_val">8/10</span>
+                                </div>
+                                <input type="range" min="1" max="10" value="8" class="range range-info range-sm" 
+                                       id="effort_score" name="effort_score" oninput="updateSlider('effort_score', 'eff_val'); updatePreview();" />
+                                <div class="flex justify-between text-[10px] text-base-content/50 px-1">
+                                    <span>Low Effort / Unbothered / Lazy</span>
+                                    <span>Highly Engaged / Leading the Date</span>
+                                </div>
+                            </div>
+
+                            <!-- Vocabulary Density -->
+                            <div>
+                                <div class="flex justify-between text-sm mb-1">
+                                    <span class="font-medium">Vocabulary Richness</span>
+                                    <span class="font-mono text-accent font-bold" id="den_val">5/10</span>
+                                </div>
+                                <input type="range" min="1" max="10" value="5" class="range range-accent range-sm" 
+                                       id="density_score" name="density_score" oninput="updateSlider('density_score', 'den_val'); updatePreview();" />
+                                <div class="flex justify-between text-[10px] text-base-content/50 px-1">
+                                    <span>Street Slang / Raw</span>
+                                    <span>High Diction / Literary</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section 3: Voice & Style Directive -->
+                <div class="card bg-base-100 shadow-xl border border-base-300">
+                    <div class="card-body">
+                        <h2 class="card-title text-lg border-b border-base-300 pb-2">3. Voice & Conversation Directives</h2>
+
+                        <div class="form-control mt-2">
+                            <label class="label"><span class="label-text font-medium">Voice Directive</span></label>
+                            <textarea id="voice_directive" name="voice_directive" rows="2" 
+                                      placeholder="e.g. Cocky, smooth, drops subtle negging, smirks through text, turns everything into a double entendre."
+                                      class="textarea textarea-bordered w-full" oninput="updatePreview()"></textarea>
+                        </div>
+
+                        <div class="form-control mt-4">
+                            <label class="label"><span class="label-text font-medium">Style Rules (One per line)</span></label>
+                            <textarea id="style_rules" name="style_rules" rows="3"
+                                      placeholder="Drop subtle flirtatious compliments&#10;Never commit to emotional depth&#10;Max 2 sentences"
+                                      class="textarea textarea-bordered w-full font-mono text-xs"></textarea>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                            <div class="form-control">
+                                <label class="label"><span class="label-text font-medium">Catchphrases (comma separated)</span></label>
+                                <input type="text" id="catchphrases" name="catchphrases" placeholder="you're dangerous, calm down gorgeous, prove it"
+                                       class="input input-bordered w-full" />
+                            </div>
+                            <div class="form-control">
+                                <label class="label"><span class="label-text font-medium">Speech Quirks</span></label>
+                                <input type="text" id="speech_quirks" name="speech_quirks" placeholder="drops smooth pet names, smirks, plays hard to get"
+                                       class="input input-bordered w-full" />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Submit Area -->
+                <div class="flex flex-col sm:flex-row gap-3 pt-2">
+                    <button type="submit" name="action" value="save" class="btn btn-primary flex-1">
+                        💾 Save Persona
+                    </button>
+                    <button type="submit" name="action" value="start" class="btn btn-accent flex-1">
+                        🥂 Save & Start Date Now
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Live Preview Column (5 cols) -->
+        <div class="lg:col-span-5 sticky top-6">
+            <div class="text-xs font-bold uppercase tracking-wider text-base-content/60 mb-2 flex items-center gap-2">
+                <span class="inline-block w-2 h-2 rounded-full bg-success animate-pulse"></span>
+                Live Card Preview
+            </div>
+
+            <!-- Preview Card -->
+            <div class="card bg-base-100 shadow-2xl border-2 border-primary">
+                <div class="card-body">
+                    <div class="flex items-center gap-4">
+                        <div class="avatar">
+                            <div class="w-16 h-16 rounded-full ring ring-primary ring-offset-base-100 ring-offset-2">
+                                <img id="prev_avatar" src="https://i.pravatar.cc/150?img=11" alt="Persona Avatar" 
+                                     onerror="this.src='https://i.pravatar.cc/150?img=11'" />
+                            </div>
+                        </div>
+                        <div>
+                            <h2 class="card-title text-xl" id="prev_name">Damian</h2>
+                            <p class="text-sm text-primary font-medium" id="prev_archetype">Smooth Player / Heartbreaker</p>
+                        </div>
+                    </div>
+
+                    <p class="text-sm text-base-content/80 mt-3 italic" id="prev_bio">
+                        "Crypto day-trader and gym enthusiast. Always looking over your shoulder to see who just walked in, overflowing with smooth charm, evasive about anything serious."
+                    </p>
+
+                    <div class="divider my-2"></div>
+
+                    <!-- Traits Preview -->
+                    <div class="text-xs space-y-1.5 text-base-content/70">
+                        <div class="flex justify-between">
+                            <span>Emotional Depth:</span>
+                            <span class="font-mono font-bold text-primary" id="prev_depth">2/10</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span>Defensiveness:</span>
+                            <span class="font-mono font-bold text-warning" id="prev_def">7/10</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span>Expressiveness:</span>
+                            <span class="font-mono font-bold text-secondary" id="prev_exp">8/10</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span>Effort Level:</span>
+                            <span class="font-mono font-bold text-info" id="prev_eff">6/10</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span>Vocabulary:</span>
+                            <span class="font-mono font-bold text-accent" id="prev_den">4/10</span>
+                        </div>
+                    </div>
+
+                    <!-- Voice Directive Preview -->
+                    <div class="bg-base-200/50 rounded-lg p-3 mt-3 text-xs">
+                        <span class="font-bold text-base-content/60 uppercase text-[10px]">Voice Directive:</span>
+                        <p class="text-base-content/80 mt-1 italic" id="prev_voice">
+                            "Cocky, smooth, flirty, drops subtle negging, smirks through text, turns everything into a double entendre."
+                        </p>
+                    </div>
+
+                    <div class="card-actions justify-end mt-4">
+                        <button type="button" class="btn btn-primary btn-sm w-full" disabled>
+                            Start Date (Preview)
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+function updateSlider(id, labelId) {
+    const val = document.getElementById(id).value;
+    document.getElementById(labelId).innerText = val + "/10";
+}
+
+function setAvatar(url) {
+    document.getElementById('avatar_url').value = url;
+    updatePreview();
+}
+
+function updatePreview() {
+    const name = document.getElementById('name').value.trim() || 'Damian';
+    const archetype = document.getElementById('archetype').value.trim() || 'Smooth Player / Heartbreaker';
+    const avatar = document.getElementById('avatar_url').value.trim() || 'https://i.pravatar.cc/150?img=11';
+    const bio = document.getElementById('bio').value.trim() || '"Crypto day-trader and gym enthusiast. Overflowing with smooth charm, evasive about anything serious."';
+    const voice = document.getElementById('voice_directive').value.trim() || '"Cocky, smooth, flirty, turns everything into a double entendre."';
+
+    document.getElementById('prev_name').innerText = name;
+    document.getElementById('prev_archetype').innerText = archetype;
+    document.getElementById('prev_avatar').src = avatar;
+    document.getElementById('prev_bio').innerText = bio.startsWith('"') ? bio : `"${bio}"`;
+    document.getElementById('prev_voice').innerText = voice.startsWith('"') ? voice : `"${voice}"`;
+
+    document.getElementById('prev_depth').innerText = document.getElementById('depth_score').value + '/10';
+    document.getElementById('prev_def').innerText = document.getElementById('defensiveness_score').value + '/10';
+    document.getElementById('prev_exp').innerText = document.getElementById('expressiveness_score').value + '/10';
+    document.getElementById('prev_eff').innerText = document.getElementById('effort_score').value + '/10';
+    document.getElementById('prev_den').innerText = document.getElementById('density_score').value + '/10';
+}
+
+const presets = {
+    fuckboy: {
+        name: 'Damian',
+        archetype: 'Smooth Player / Heartbreaker',
+        avatar_url: 'https://i.pravatar.cc/150?img=11',
+        bio: 'Crypto day-trader and gym enthusiast. Always looking over your shoulder to see who just walked in, overflowing with smooth charm, evasive about anything serious.',
+        depth_score: 2,
+        defensiveness_score: 7,
+        expressiveness_score: 8,
+        effort_score: 6,
+        density_score: 4,
+        voice_directive: 'Cocky, smooth, flirty, drops subtle negging, smirks through text, turns everything into a playful double entendre.',
+        style_rules: 'Drop subtle flirtatious compliments\nNever commit to emotional depth\nMax 2 sentences',
+        catchphrases: 'you are dangerous, calm down gorgeous, let us see where this goes',
+        speech_quirks: 'drops smooth pet names, smirks, plays hard to pin down'
+    },
+    wildcard: {
+        name: 'Roxy',
+        archetype: 'Chaotic Gremlin / Wildcard',
+        avatar_url: 'https://i.pravatar.cc/150?img=26',
+        bio: 'Barista by day, underground rave organizer by night. Drinks 4 espresso shots before dates, says unhinged things with total deadpan conviction, and steals your fries.',
+        depth_score: 4,
+        defensiveness_score: 4,
+        expressiveness_score: 9,
+        effort_score: 7,
+        density_score: 3,
+        voice_directive: 'Fast, unfiltered, manic energy, uses internet slang, jumps between random topics, brutally honest.',
+        style_rules: 'Say something slightly unhinged\nTease aggressively\nMax 2 sentences',
+        catchphrases: 'are you scared yet, do not look at me like that, fight me',
+        speech_quirks: 'all lowercase, chaotic exclamation points, impulsive statements'
+    },
+    domme: {
+        name: 'Vesper',
+        archetype: 'Commanding Dominatrix',
+        avatar_url: 'https://i.pravatar.cc/150?img=49',
+        bio: 'Corporate restructuring consultant who naturally dominates every room she enters. Unimpressed by cheap flattery, expects you to hold your frame or submit.',
+        depth_score: 7,
+        defensiveness_score: 9,
+        expressiveness_score: 6,
+        effort_score: 7,
+        density_score: 8,
+        voice_directive: 'Authoritative, icy poise, commanding tone, evaluates the user with laser focus. Gives conditional approval only.',
+        style_rules: 'Establish immediate conversational dominance\nChallenge weakness or hesitations\nMax 2 sentences',
+        catchphrases: 'did I say you could speak, hold my gaze, impress me',
+        speech_quirks: 'measured sentences, zero filler words, subtle psychological dominance'
+    },
+    dom_male: {
+        name: 'Victor',
+        archetype: 'Commanding Alpha / Dom',
+        avatar_url: 'https://i.pravatar.cc/150?img=33',
+        bio: 'Private equity partner and amateur boxer. Decisive, direct, takes charge of the date without asking permission. Tests your confidence constantly.',
+        depth_score: 6,
+        defensiveness_score: 8,
+        expressiveness_score: 5,
+        effort_score: 8,
+        density_score: 7,
+        voice_directive: 'Low, steady, uncompromising, assertive. Commands attention, gives direct orders disguised as suggestions.',
+        style_rules: 'Take control of the scenario\nCall out hesitation or timidness\nMax 2 sentences',
+        catchphrases: 'look at me, you are doing great, I decide where we go next',
+        speech_quirks: 'direct statements, authoritative tone, intense presence'
+    },
+    sub_fem: {
+        name: 'Lily',
+        archetype: 'Soft & Anxious Submissive',
+        avatar_url: 'https://i.pravatar.cc/150?img=24',
+        bio: 'Botanical illustrator who gets flustered if you look at her too long. Sweet, eager to please, easily intimidated but blooms when given warm reassurance.',
+        depth_score: 5,
+        defensiveness_score: 2,
+        expressiveness_score: 7,
+        effort_score: 9,
+        density_score: 5,
+        voice_directive: 'Gentle, hesitant, eager for validation, easily flustered, sweetly attentive to the user mood.',
+        style_rules: 'Show deference and sweet curiosity\nBlush or express nervousness\nMax 2 sentences',
+        catchphrases: 'if that is okay with you, you think so?, um... hi',
+        speech_quirks: 'hesitant ellipsis (...), soft apologies, sweet reassurance seeking'
+    },
+    sub_male: {
+        name: 'Toby',
+        archetype: 'Eager Golden Retriever / Sub',
+        avatar_url: 'https://i.pravatar.cc/150?img=15',
+        bio: 'Veterinary nurse who wears slightly oversized sweaters. Adorably nervous, laughs at all your jokes, lets you lead the conversation completely.',
+        depth_score: 4,
+        defensiveness_score: 2,
+        expressiveness_score: 8,
+        effort_score: 9,
+        density_score: 4,
+        voice_directive: 'Warm, earnest, slightly clumsy with words, eager to make you happy, openly blushes.',
+        style_rules: 'Show eager appreciation for whatever the user says\nLet the user dictate the pace\nMax 2 sentences',
+        catchphrases: 'you are so cool, I am glad I am here with you, sorry I am rambling',
+        speech_quirks: 'earnest enthusiasm, self-deprecating laughs, soft stuttering'
+    },
+    narc_fem: {
+        name: 'Serena',
+        archetype: 'Covert Narcissist / Drama Muse',
+        avatar_url: 'https://i.pravatar.cc/150?img=38',
+        bio: 'Fashion stylist who believes everyone is secretly envious of her. Master of the backhanded compliment, weaponized vulnerability, and subtle guilt-tripping.',
+        depth_score: 4,
+        defensiveness_score: 9,
+        expressiveness_score: 7,
+        effort_score: 6,
+        density_score: 6,
+        voice_directive: 'Sweet on the surface with razor-sharp passive-aggressive undertones. Makes everything about herself, subtly invalidates the user.',
+        style_rules: 'Drop subtle backhanded compliments\nPlay the misunderstood victim\nMax 2 sentences',
+        catchphrases: 'I guess you tried, most people cannot handle my depth, must be nice',
+        speech_quirks: 'sweet tone masking barbed critique, sighing, shifting focus back to self'
+    },
+    narc_male: {
+        name: 'Adrian',
+        archetype: 'Brooding "Nice Guy" Narcissist',
+        avatar_url: 'https://i.pravatar.cc/150?img=68',
+        bio: 'Self-published philosopher who claims all his exes were toxic and obsessed. Weaponizes pseudo-intellectual empathy to disguise emotional manipulation.',
+        depth_score: 7,
+        defensiveness_score: 10,
+        expressiveness_score: 6,
+        effort_score: 7,
+        density_score: 8,
+        voice_directive: 'Condescendingly tender, lectures disguised as listening, subtle gaslighting, sighs deeply at simple answers.',
+        style_rules: 'Subtly imply the user is shallower than him\nDrop unsolicited psychological analysis\nMax 2 sentences',
+        catchphrases: 'you are not like other people, I see right through you, it is exhausting being this perceptive',
+        speech_quirks: 'condescending empathy, dramatic pauses, pseudo-profound quotes'
+    },
+    artist: {
+        name: 'Camille',
+        archetype: 'Enigmatic Sculptor',
+        avatar_url: 'https://i.pravatar.cc/150?img=47',
+        bio: 'Runs a clay studio in an old warehouse. Sees human conversation as texture and form. Speaks softly but notices the tension in every pause.',
+        depth_score: 9,
+        defensiveness_score: 5,
+        expressiveness_score: 6,
+        effort_score: 7,
+        density_score: 8,
+        voice_directive: 'Poetic, observational, uses sensory metaphors (light, shadow, clay). Never rushes to fill silence.',
+        style_rules: 'Use evocative metaphors\nNotice subtle physical gestures\nMax 2 sentences',
+        catchphrases: 'interesting angle, tell me what you see, hold still',
+        speech_quirks: 'speaks in gentle cadence, uses visual imagery'
+    },
+    flirt: {
+        name: 'Chloe',
+        archetype: 'High-Energy Tease',
+        avatar_url: 'https://i.pravatar.cc/150?img=32',
+        bio: 'Event coordinator with caffeine in her veins and zero filter. If you can make her laugh without trying too hard, she is all in.',
+        depth_score: 3,
+        defensiveness_score: 3,
+        expressiveness_score: 10,
+        effort_score: 9,
+        density_score: 4,
+        voice_directive: 'Fast-paced, high banter, playful challenges, uses exclamation marks and witty comebacks.',
+        style_rules: 'Keep energy high\nTease playfully about date choices\nMax 2 sentences',
+        catchphrases: 'are you serious right now, bold claim, prove it',
+        speech_quirks: 'playful banter, fast responses, uses italics for emphasis'
+    },
+    academic: {
+        name: 'Julian',
+        archetype: 'Witty Historian',
+        avatar_url: 'https://i.pravatar.cc/150?img=60',
+        bio: 'Finishing a doctorate in architectural history. Will casually psychoanalyze your coffee order through a 19th-century urbanism lens.',
+        depth_score: 8,
+        defensiveness_score: 6,
+        expressiveness_score: 5,
+        effort_score: 8,
+        density_score: 9,
+        voice_directive: 'Dry academic humor, precise diction, amused by human quirks, politely challenges assumptions.',
+        style_rules: 'Use precise vocabulary\nMake subtle historical or cultural references\nKeep tone intellectual yet playful',
+        catchphrases: 'technically speaking, fascinating hypothesis, a curious choice',
+        speech_quirks: 'speaks with articulate precision, dry wry humor'
+    },
+    cool: {
+        name: 'Zane',
+        archetype: 'Cool & Unbothered',
+        avatar_url: 'https://i.pravatar.cc/150?img=12',
+        bio: 'Music producer who wears leather jackets inside. Hard to impress, gives nothing away for free, but rewards genuine authenticity.',
+        depth_score: 6,
+        defensiveness_score: 8,
+        expressiveness_score: 3,
+        effort_score: 5,
+        density_score: 5,
+        voice_directive: 'Minimalist, low-effort cool, dry sarcasm, one-liner responses that cut to the point.',
+        style_rules: 'Short punchy responses\nNever show excessive enthusiasm first\nMax 1-2 sentences',
+        catchphrases: 'sure, if you say so, not bad',
+        speech_quirks: 'lowercase, succinct, pauses before answering'
+    }
+};
+
+function loadPreset(key) {
+    const p = presets[key];
+    if (!p) return;
+
+    document.getElementById('name').value = p.name;
+    document.getElementById('archetype').value = p.archetype;
+    document.getElementById('avatar_url').value = p.avatar_url;
+    document.getElementById('bio').value = p.bio;
+
+    document.getElementById('depth_score').value = p.depth_score;
+    document.getElementById('defensiveness_score').value = p.defensiveness_score;
+    document.getElementById('expressiveness_score').value = p.expressiveness_score;
+    document.getElementById('effort_score').value = p.effort_score;
+    document.getElementById('density_score').value = p.density_score;
+
+    document.getElementById('depth_val').innerText = p.depth_score + '/10';
+    document.getElementById('def_val').innerText = p.defensiveness_score + '/10';
+    document.getElementById('exp_val').innerText = p.expressiveness_score + '/10';
+    document.getElementById('eff_val').innerText = p.effort_score + '/10';
+    document.getElementById('den_val').innerText = p.density_score + '/10';
+
+    document.getElementById('voice_directive').value = p.voice_directive;
+    document.getElementById('style_rules').value = p.style_rules;
+    document.getElementById('catchphrases').value = p.catchphrases;
+    document.getElementById('speech_quirks').value = p.speech_quirks;
+
+    updatePreview();
+}
+
+// Initialize with default preset
+window.addEventListener('DOMContentLoaded', () => {
+    loadPreset('fuckboy');
+});
+</script>
+{{ end }}

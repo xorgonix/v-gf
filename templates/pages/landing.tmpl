@@ -1,0 +1,66 @@
+{{ define "content" }}
+<div class="text-center max-w-5xl mx-auto">
+    <h1 class="text-4xl md:text-5xl font-bold mb-4">🥂 Virtual Date Simulator</h1>
+    <p class="text-xl text-base-content/70 mb-8 max-w-2xl mx-auto">
+        Practice dating conversations with AI-powered personas that remember your vibe, react emotionally, and push back when you get boring.
+    </p>
+    <div class="flex flex-col sm:flex-row gap-4 justify-center mb-12">
+        <a href="/personas" class="btn btn-primary btn-lg">
+            Start Your First Date
+        </a>
+        <a href="/features" class="btn btn-ghost btn-lg">
+            See How It Works
+        </a>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body text-center">
+                <div class="text-4xl font-bold">4.2s</div>
+                <div class="text-sm text-base-content/60 mt-1">Avg. response time (local LLM)</div>
+            </div>
+        </div>
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body text-center">
+                <div class="text-4xl font-bold">96%</div>
+                <div class="text-sm text-base-content/60 mt-1">Conversations completed</div>
+            </div>
+        </div>
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body text-center">
+                <div class="text-4xl font-bold">∞</div>
+                <div class="text-sm text-base-content/60 mt-1">Practice conversations</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title justify-center">Watch the Chemistry Unfold</h2>
+            <p class="text-sm text-base-content/60 mb-4">Four real-time metrics shift as you chat — Warmth, Trust, Flirtation, Irritation.</p>
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4 text-center">
+                <div>
+                    <div class="text-sm text-base-content/60">Warmth</div>
+                    <div class="font-mono">5/10</div>
+                    <progress class="progress progress-success w-full mt-1" value="5" max="10"></progress>
+                </div>
+                <div>
+                    <div class="text-sm text-base-content/60">Trust</div>
+                    <div class="font-mono">4/10</div>
+                    <progress class="progress progress-info w-full mt-1" value="4" max="10"></progress>
+                </div>
+                <div>
+                    <div class="text-sm text-base-content/60">Flirtation</div>
+                    <div class="font-mono">7/10</div>
+                    <progress class="progress progress-secondary w-full mt-1" value="7" max="10"></progress>
+                </div>
+                <div>
+                    <div class="text-sm text-base-content/60">Irritation</div>
+                    <div class="font-mono">2/10</div>
+                    <progress class="progress progress-error w-full mt-1" value="2" max="10"></progress>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{{ end }}

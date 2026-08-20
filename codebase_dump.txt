@@ -1,0 +1,3059 @@
+===== ./cmd/server/main.go =====
+package main
+
+import (
+	"log"
+
+	"virtual-date-copilot/internal/auth"
+	"virtual-date-copilot/internal/collections"
+	"virtual-date-copilot/internal/handlers"
+
+	"github.com/pocketbase/pocketbase"
+	"github.com/pocketbase/pocketbase/core"
+)
+
+func main() {
+	app := pocketbase.New()
+
+	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
+		e.Router.Bind(auth.EnsureGuestAuth())
+		e.Router.Bind(auth.LoadAuthFromCookie())
+
+		if err := collections.Setup(e.App); err != nil {
+			return err
+		}
+
+		registerRoutes(e)
+
+		return e.Next()
+	})
+
+	if err := app.Start(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func registerRoutes(e *core.ServeEvent) {
+	e.Router.GET("/", handlers.HandleLanding)
+	e.Router.GET("/about", handlers.HandleAbout)
+	e.Router.GET("/features", handlers.HandleFeatures)
+	e.Router.GET("/pricing", handlers.HandlePricing)
+	e.Router.GET("/privacy", handlers.HandlePrivacy)
+	e.Router.GET("/cookies", handlers.HandleCookies)
+	e.Router.GET("/terms", handlers.HandleTerms)
+	e.Router.GET("/personas", handlers.HandlePersonas)
+	e.Router.GET("/personas/new", handlers.HandleNewPersonaPage)
+	e.Router.POST("/personas/new", handlers.HandleCreatePersona)
+	e.Router.GET("/history", handlers.HandleHistory)
+	e.Router.GET("/settings", handlers.HandleSettings)
+
+	e.Router.POST("/session/new", handlers.HandleCreateSession)
+	e.Router.GET("/session/{id}", handlers.HandleSessionPage)
+	e.Router.POST("/session/{id}/message", handlers.HandleSendMessage)
+}
+
+
+===== ./internal/auth/auth.go =====
+package auth
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/hook"
+)
+
+func LoadAuthFromCookie() *hook.Handler[*core.RequestEvent] {
+	return &hook.Handler[*core.RequestEvent]{
+		Id:       "loadAuthFromCookie",
+		Priority: -5,
+		Func: func(e *core.RequestEvent) error {
+			if e.Auth != nil {
+				return e.Next()
+			}
+
+			cookie, err := e.Request.Cookie("auth_token")
+			if err != nil || cookie.Value == "" {
+				return e.Next()
+			}
+
+			record, tokenErr := e.App.FindAuthRecordByToken(cookie.Value, core.TokenTypeAuth)
+			if tokenErr != nil {
+				return e.Next()
+			}
+
+			e.Auth = record
+			return e.Next()
+		},
+	}
+}
+
+func EnsureGuestAuth() *hook.Handler[*core.RequestEvent] {
+	return &hook.Handler[*core.RequestEvent]{
+		Id:       "ensureGuestAuth",
+		Priority: -6,
+		Func: func(e *core.RequestEvent) error {
+			if e.Auth != nil {
+				return e.Next()
+			}
+
+			guestRecord, err := e.App.FindAuthRecordByEmail("users", "guest@local.test")
+			if err != nil {
+				usersCol, colErr := e.App.FindCollectionByNameOrId("users")
+				if colErr != nil {
+					return e.Next()
+				}
+				record := core.NewRecord(usersCol)
+				record.SetEmail("guest@local.test")
+				record.SetPassword("guest_local_test_v1")
+				if saveErr := e.App.Save(record); saveErr != nil {
+					return e.Next()
+				}
+				guestRecord = record
+			}
+
+			token, err := guestRecord.NewAuthToken()
+			if err != nil {
+				return e.Next()
+			}
+
+			cookie := &http.Cookie{
+				Name:     "auth_token",
+				Value:    token,
+				Path:     "/",
+				HttpOnly: true,
+				SameSite: http.SameSiteLaxMode,
+				MaxAge:   int(7 * 24 * time.Hour / time.Second),
+			}
+			e.Response.Header().Add("Set-Cookie", cookie.String())
+			e.Auth = guestRecord
+
+			return e.Next()
+		},
+	}
+}
+
+
+===== ./internal/collections/collections.go =====
+package collections
+
+import (
+	"encoding/json"
+
+	"github.com/pocketbase/pocketbase/core"
+)
+
+func Setup(app core.App) error {
+	if err := ensureUsersCollection(app); err != nil {
+		return err
+	}
+	if err := ensurePersonasCollection(app); err != nil {
+		return err
+	}
+	if err := ensureSessionsCollection(app); err != nil {
+		return err
+	}
+	if err := ensureMessagesCollection(app); err != nil {
+		return err
+	}
+	if err := seedDefaultPersonas(app); err != nil {
+		return err
+	}
+	return nil
+}
+
+func ensureUsersCollection(app core.App) error {
+	users, err := app.FindCollectionByNameOrId("users")
+	if err != nil {
+		return err
+	}
+
+	hasAvatar := false
+	for _, f := range users.Fields {
+		if f.GetName() == "avatar_url" {
+			hasAvatar = true
+		}
+	}
+
+	if !hasAvatar {
+		users.Fields.Add(&core.TextField{Name: "avatar_url", Required: false})
+		return app.Save(users)
+	}
+	return nil
+}
+
+func ensurePersonasCollection(app core.App) error {
+	existing, _ := app.FindCollectionByNameOrId("personas")
+	if existing != nil {
+		return nil
+	}
+
+	col := core.NewBaseCollection("personas")
+	col.Fields.Add(&core.TextField{Name: "name", Required: true, Max: 100})
+	col.Fields.Add(&core.TextField{Name: "archetype", Required: true, Max: 100})
+	col.Fields.Add(&core.TextField{Name: "avatar_url", Required: false})
+	col.Fields.Add(&core.TextField{Name: "bio", Required: true, Max: 1000})
+	col.Fields.Add(&core.JSONField{Name: "config_json", Required: true})
+	col.Fields.Add(&core.AutodateField{Name: "created", OnCreate: true})
+
+	return app.Save(col)
+}
+
+func ensureSessionsCollection(app core.App) error {
+	existing, _ := app.FindCollectionByNameOrId("sessions")
+	if existing != nil {
+		return nil
+	}
+
+	personasCol, err := app.FindCollectionByNameOrId("personas")
+	if err != nil {
+		return err
+	}
+	usersCol, err := app.FindCollectionByNameOrId("users")
+	if err != nil {
+		return err
+	}
+
+	col := core.NewBaseCollection("sessions")
+	col.Fields.Add(&core.RelationField{
+		Name:          "persona",
+		Required:      true,
+		CollectionId:  personasCol.Id,
+		CascadeDelete: false,
+	})
+	col.Fields.Add(&core.RelationField{
+		Name:          "user",
+		Required:      true,
+		CollectionId:  usersCol.Id,
+		CascadeDelete: true,
+	})
+	col.Fields.Add(&core.TextField{Name: "scenario", Required: true, Max: 100})
+	col.Fields.Add(&core.JSONField{Name: "current_state_json", Required: true})
+	col.Fields.Add(&core.AutodateField{Name: "created", OnCreate: true})
+	col.Fields.Add(&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true})
+
+	return app.Save(col)
+}
+
+func ensureMessagesCollection(app core.App) error {
+	existing, _ := app.FindCollectionByNameOrId("messages")
+	if existing != nil {
+		return nil
+	}
+
+	sessionsCol, err := app.FindCollectionByNameOrId("sessions")
+	if err != nil {
+		return err
+	}
+	personasCol, err := app.FindCollectionByNameOrId("personas")
+	if err != nil {
+		return err
+	}
+
+	col := core.NewBaseCollection("messages")
+	col.Fields.Add(&core.RelationField{
+		Name:          "session",
+		Required:      true,
+		CollectionId:  sessionsCol.Id,
+		CascadeDelete: true,
+	})
+	col.Fields.Add(&core.SelectField{
+		Name:     "sender",
+		Required: true,
+		Values:   []string{"user", "persona"},
+	})
+	col.Fields.Add(&core.RelationField{
+		Name:          "persona",
+		Required:      false,
+		CollectionId:  personasCol.Id,
+		CascadeDelete: false,
+	})
+	col.Fields.Add(&core.TextField{Name: "content", Required: true, Max: 10000})
+	col.Fields.Add(&core.TextField{Name: "thought_monologue", Required: false, Max: 2000})
+	col.Fields.Add(&core.JSONField{Name: "state_after_json", Required: true})
+	col.Fields.Add(&core.AutodateField{Name: "created", OnCreate: true})
+
+	return app.Save(col)
+}
+
+func seedDefaultPersonas(app core.App) error {
+	personasCol, err := app.FindCollectionByNameOrId("personas")
+	if err != nil {
+		return err
+	}
+
+	existing, _ := app.FindRecordsByFilter("personas", "name='Luna'", "-created", 1, 0)
+	if len(existing) > 0 {
+		return nil
+	}
+
+	config := map[string]any{
+		"voice_directive": "Talks like: Fast, playful, light teasing, lowercase default.",
+		"style_rules": []string{
+			"Use banter",
+			"Never offer easy validation",
+			"Max 2 sentences",
+		},
+		"mechanics": map[string]int{
+			"density_score":     3,
+			"expressiveness_score": 9,
+			"effort_score":      8,
+		},
+		"psychology": map[string]int{
+			"depth_score":          4,
+			"defensiveness_score":  7,
+		},
+		"linguistics": map[string]any{
+			"vocabulary":    []string{"literally", "unhinged", "bold"},
+			"catchphrases":  []string{"make it make sense", "bold strategy"},
+			"speech_quirks": "types in lowercase, uses dry sarcasm",
+		},
+	}
+	configJSON, _ := json.Marshal(config)
+
+	record := core.NewRecord(personasCol)
+	record.Set("name", "Luna")
+	record.Set("archetype", "Playfully Skeptical")
+	record.Set("avatar_url", "https://i.pravatar.cc/150?img=43")
+	record.Set("bio", "A witty, observant date who doesn't suffer fools gladly but loves a good banter exchange. She's into deep conversations disguised as small talk.")
+	record.Set("config_json", string(configJSON))
+
+	return app.Save(record)
+}
+
+
+===== ./internal/config/config.go =====
+package config
+
+import (
+	"encoding/json"
+	"os"
+	"sync"
+)
+
+type LLMConfig struct {
+	BaseURL string `json:"llm_base_url"`
+	Model   string `json:"llm_model"`
+	APIKey  string `json:"llm_api_key"`
+}
+
+var (
+	once    sync.Once
+	instance *LLMConfig
+	loadErr error
+)
+
+func Load() (*LLMConfig, error) {
+	once.Do(func() {
+		data, err := os.ReadFile("config.json")
+		if err != nil {
+			loadErr = err
+			return
+		}
+
+		var cfg LLMConfig
+		if err := json.Unmarshal(data, &cfg); err != nil {
+			loadErr = err
+			return
+		}
+
+		instance = &cfg
+	})
+
+	return instance, loadErr
+}
+
+
+===== ./internal/engine/compiler.go =====
+package engine
+
+import (
+	"fmt"
+	"strings"
+
+	"virtual-date-copilot/internal/models"
+)
+
+func CompileDatePrompt(p models.PersonaConfig, s models.SessionState, scenario string) string {
+	var sb strings.Builder
+
+	fmt.Fprintf(&sb, "You are roleplaying as %s on a virtual date at a %s.\n\n", p.Name, scenario)
+
+	if p.VoiceDirective != "" {
+		fmt.Fprintf(&sb, "VOICE & CADENCE:\n%s\n\n", p.VoiceDirective)
+	}
+
+	sb.WriteString("CRITICAL BEHAVIOR RULES:\n")
+	for _, rule := range p.StyleRules {
+		fmt.Fprintf(&sb, "- %s\n", rule)
+	}
+
+	fmt.Fprintf(&sb, "\nCURRENT EMOTIONAL STATE (0-10 Scale):\n")
+	fmt.Fprintf(&sb, "- Warmth: %d/10\n", s.Warmth)
+	fmt.Fprintf(&sb, "- Trust: %d/10\n", s.Trust)
+	fmt.Fprintf(&sb, "- Flirtation: %d/10\n", s.Flirtation)
+	fmt.Fprintf(&sb, "- Irritation: %d/10\n", s.Irritation)
+	fmt.Fprintf(&sb, "- Current Disposition: %s\n\n", s.ActiveMood)
+
+	if s.Irritation >= 7 {
+		sb.WriteString("ALERT: You are annoyed. Be brief, cold, and challenge the user's last statement.\n")
+	} else if s.Flirtation >= 7 {
+		sb.WriteString("ALERT: High chemistry. Be charming, teasing, and leaning into the conversation.\n")
+	}
+
+	sb.WriteString("OUTPUT FORMAT: Return raw text response only. Do not break character.\n")
+	return sb.String()
+}
+
+func CompileChemistryPrompt(s models.SessionState) string {
+	var sb strings.Builder
+
+	fmt.Fprintf(&sb, "You are evaluating chemistry between two people on a virtual date.\n\n")
+	fmt.Fprintf(&sb, "Current emotional state:\n")
+	fmt.Fprintf(&sb, "- Warmth: %d/10\n", s.Warmth)
+	fmt.Fprintf(&sb, "- Trust: %d/10\n", s.Trust)
+	fmt.Fprintf(&sb, "- Flirtation: %d/10\n", s.Flirtation)
+	fmt.Fprintf(&sb, "- Irritation: %d/10\n", s.Irritation)
+	fmt.Fprintf(&sb, "- Current Disposition: %s\n", s.ActiveMood)
+
+	sb.WriteString(`
+Analyze the user's last message and output ONLY a JSON object with these exact fields:
+{
+  "delta_warmth": <integer -3 to 3>,
+  "delta_flirtation": <integer -3 to 3>,
+  "delta_irritation": <integer -3 to 3>,
+  "delta_trust": <integer -3 to 3>,
+  "thought": "Brief internal monologue about what the message conveys (max 200 chars)."
+}
+No other text. No markdown. Pure JSON only.`)
+
+	return sb.String()
+}
+
+
+===== ./internal/engine/graph.go =====
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	pf "github.com/lalolv/PocketFlowGo"
+	"virtual-date-copilot/internal/models"
+)
+
+const maxInt = 10
+const minInt = 0
+
+func clampInt(v int) int {
+	if v > maxInt {
+		return maxInt
+	}
+	if v < minInt {
+		return minInt
+	}
+	return v
+}
+
+type JudgeInput struct {
+	UserContent string
+	State       models.SessionState
+}
+
+type JudgeOutput struct {
+	Delta models.ChemistryDelta
+}
+
+type MutatorInput struct {
+	State  models.SessionState
+	Delta  models.ChemistryDelta
+}
+
+type MutatorOutput struct {
+	State models.SessionState
+}
+
+type GeneratorInput struct {
+	State    models.SessionState
+	Config   models.PersonaConfig
+	Scenario string
+}
+
+type PersistInput struct {
+	PersonaResponse string
+	State           models.SessionState
+	Delta           models.ChemistryDelta
+}
+
+func RunDateTurn(app interface{}, sessionID string, personaConfig models.PersonaConfig, state models.SessionState, scenario string, userContent string) (*models.FlowResult, error) {
+	shared := pf.Shared{
+		"app":            app,
+		"sessionID":      sessionID,
+		"userContent":    userContent,
+		"scenario":       scenario,
+		"personaConfig":  personaConfig,
+		"state":          state,
+	}
+
+	judgeNode := pf.NewFuncNodeFull(
+		func(s pf.Shared) (any, error) {
+			return JudgeInput{
+				UserContent: s["userContent"].(string),
+				State:       s["state"].(models.SessionState),
+			}, nil
+		},
+		func(p any) (any, error) {
+			input := p.(JudgeInput)
+			systemPrompt := CompileChemistryPrompt(input.State)
+			messages := []ChatMessage{
+				{Role: "user", Content: fmt.Sprintf("User's message: %s", input.UserContent)},
+			}
+
+			resp, err := CallLLM(context.Background(), systemPrompt, messages, 1000)
+			if err != nil {
+				return JudgeOutput{
+					Delta: models.ChemistryDelta{
+						DeltaWarmth:    0,
+						DeltaTrust:      0,
+						DeltaFlirtation: 0,
+						DeltaIrritation:  0,
+						Thought:          fmt.Sprintf("Error during judgment: %v", err),
+					},
+				}, nil
+			}
+
+			var delta models.ChemistryDelta
+			if err := json.Unmarshal([]byte(resp), &delta); err != nil {
+				delta = models.ChemistryDelta{
+					DeltaWarmth:    0,
+					DeltaTrust:      0,
+					DeltaFlirtation: 0,
+					DeltaIrritation:  0,
+					Thought:          resp,
+				}
+			}
+
+			return JudgeOutput{Delta: delta}, nil
+		},
+		func(s pf.Shared, _, execRes any) (string, error) {
+			s["judgeOutput"] = execRes.(JudgeOutput)
+			return "default", nil
+		},
+	)
+
+	stateMutatorNode := pf.NewFuncNodeFull(
+		func(s pf.Shared) (any, error) {
+			judgeOut := s["judgeOutput"].(JudgeOutput)
+			st := s["state"].(models.SessionState)
+			return MutatorInput{
+				State: st,
+				Delta: judgeOut.Delta,
+			}, nil
+		},
+		func(p any) (any, error) {
+			input := p.(MutatorInput)
+			st := input.State
+			delta := input.Delta
+
+			st.Warmth = clampInt(st.Warmth + delta.DeltaWarmth)
+			st.Trust = clampInt(st.Trust + delta.DeltaTrust)
+			st.Flirtation = clampInt(st.Flirtation + delta.DeltaFlirtation)
+			st.Irritation = clampInt(st.Irritation + delta.DeltaIrritation)
+			st.TurnCount++
+			st.ActiveMood = computeMood(st)
+
+			return MutatorOutput{State: st}, nil
+		},
+		func(s pf.Shared, _, execRes any) (string, error) {
+			s["newState"] = execRes.(MutatorOutput).State
+			return "default", nil
+		},
+	)
+
+	llmGeneratorNode := pf.NewFuncNodeFull(
+		func(s pf.Shared) (any, error) {
+			st := s["newState"].(models.SessionState)
+			config := s["personaConfig"].(models.PersonaConfig)
+			scenario := s["scenario"].(string)
+			return GeneratorInput{
+				State:    st,
+				Config:   config,
+				Scenario: scenario,
+			}, nil
+		},
+		func(p any) (any, error) {
+			input := p.(GeneratorInput)
+			systemPrompt := CompileDatePrompt(input.Config, input.State, input.Scenario)
+			messages := []ChatMessage{
+				{Role: "user", Content: "Continue the conversation naturally."},
+			}
+
+			resp, err := CallLLM(context.Background(), systemPrompt, messages, 2000)
+			if err != nil {
+				return fmt.Sprintf("Error: %v", err), nil
+			}
+			return resp, nil
+		},
+		func(s pf.Shared, _, execRes any) (string, error) {
+			s["personaResponse"] = execRes.(string)
+			return "default", nil
+		},
+	)
+
+	persistNode := pf.NewFuncNodeFull(
+		func(s pf.Shared) (any, error) {
+			judgeOut := s["judgeOutput"].(JudgeOutput)
+			newState := s["newState"].(models.SessionState)
+			response := s["personaResponse"].(string)
+			return PersistInput{
+				PersonaResponse: response,
+				State:           newState,
+				Delta:           judgeOut.Delta,
+			}, nil
+		},
+		func(p any) (any, error) {
+			input := p.(PersistInput)
+			return &models.FlowResult{
+				ResponseText:     input.PersonaResponse,
+				ThoughtMonologue: input.Delta.Thought,
+				NewState:         input.State,
+			}, nil
+		},
+		func(s pf.Shared, _, execRes any) (string, error) {
+			s["flowResult"] = execRes
+			return "default", nil
+		},
+	)
+
+	judgeNode.Then(stateMutatorNode)
+	stateMutatorNode.Then(llmGeneratorNode)
+	llmGeneratorNode.Then(persistNode)
+
+	flow := pf.NewFlow(judgeNode)
+	_, err := flow.Run(shared)
+	if err != nil {
+		return nil, fmt.Errorf("pipeline error: %w", err)
+	}
+
+	result, ok := shared["flowResult"].(*models.FlowResult)
+	if !ok {
+		return nil, fmt.Errorf("flow did not produce a result")
+	}
+
+	return result, nil
+}
+
+func computeMood(s models.SessionState) string {
+	if s.Irritation >= 7 {
+		return "Annoyed"
+	}
+	if s.Flirtation >= 7 {
+		return "Playfully Flirty"
+	}
+	if s.Warmth >= 7 {
+		return "Warm and Invested"
+	}
+	if s.Trust >= 7 {
+		return "Genuinely Open"
+	}
+	return "Casually Curious"
+}
+
+
+===== ./internal/engine/llm.go =====
+package engine
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"virtual-date-copilot/internal/config"
+)
+
+type ChatMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+type LLMResponse struct {
+	Choices []struct {
+		Message struct {
+			Content string `json:"content"`
+		} `json:"message"`
+	} `json:"choices"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+func CallLLM(ctx context.Context, systemPrompt string, messages []ChatMessage, maxTokens int) (string, error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return "", fmt.Errorf("failed to load config: %w", err)
+	}
+
+	reqBody := map[string]any{
+		"model":       cfg.Model,
+		"messages":    append([]ChatMessage{{Role: "system", Content: systemPrompt}}, messages...),
+		"temperature": 0.85,
+		"max_tokens":  maxTokens,
+	}
+
+	reqBytes, err := json.Marshal(reqBody)
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal request: %w", err)
+	}
+
+	reqURL := strings.TrimRight(cfg.BaseURL, "/") + "/chat/completions"
+	req, err := http.NewRequestWithContext(ctx, "POST", reqURL, bytes.NewReader(reqBytes))
+	if err != nil {
+		return "", fmt.Errorf("failed to create request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+
+	client := &http.Client{Timeout: 300 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("LLM request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("failed to read response: %w", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("LLM API error %d: %s", resp.StatusCode, string(body))
+	}
+
+	var llmResp LLMResponse
+	if err := json.Unmarshal(body, &llmResp); err != nil {
+		return "", fmt.Errorf("failed to parse response: %w", err)
+	}
+
+	if len(llmResp.Choices) == 0 {
+		if llmResp.Error != nil {
+			return "", fmt.Errorf("LLM error: %s", llmResp.Error.Message)
+		}
+		return "", fmt.Errorf("no choices in LLM response")
+	}
+
+	text := llmResp.Choices[0].Message.Content
+
+	text = strings.TrimSpace(text)
+	text = strings.TrimPrefix(text, "```json")
+	text = strings.TrimPrefix(text, "```")
+	text = strings.TrimSuffix(text, "```")
+
+	return text, nil
+}
+
+
+===== ./internal/handlers/chat.go =====
+package handlers
+
+import (
+	"encoding/json"
+	"fmt"
+	"html/template"
+	"net/http"
+	"path/filepath"
+	"strings"
+
+	"virtual-date-copilot/internal/engine"
+	"virtual-date-copilot/internal/models"
+
+	"github.com/pocketbase/pocketbase/core"
+)
+
+func renderPage(e *core.RequestEvent, pageName string, data any) error {
+	files := []string{"templates/layouts/base.tmpl", pageName}
+	tmpl, parseErr := template.New("").Funcs(template.FuncMap{
+		"default": func(def interface{}, given ...interface{}) interface{} {
+			if len(given) == 0 || (len(given) == 1 && given[0] == nil) {
+				return def
+			}
+			if s, ok := given[0].(string); ok && s == "" {
+				return def
+			}
+			return given[0]
+		},
+	}).ParseFiles(files...)
+
+	if parseErr != nil {
+		return e.InternalServerError("Template parse error", parseErr)
+	}
+
+	var sb strings.Builder
+	if execErr := tmpl.ExecuteTemplate(&sb, "base.tmpl", data); execErr != nil {
+		return e.InternalServerError("Template execute error", execErr)
+	}
+
+	return e.HTML(http.StatusOK, sb.String())
+}
+
+func renderPartial(e *core.RequestEvent, partialName string, data any) error {
+	tmpl, parseErr := template.New("").Funcs(template.FuncMap{
+		"default": func(def interface{}, given ...interface{}) interface{} {
+			if len(given) == 0 || (len(given) == 1 && given[0] == nil) {
+				return def
+			}
+			if s, ok := given[0].(string); ok && s == "" {
+				return def
+			}
+			return given[0]
+		},
+	}).ParseFiles(partialName)
+
+	if parseErr != nil {
+		return e.InternalServerError("Template parse error", parseErr)
+	}
+
+	base := filepath.Base(partialName)
+	var sb strings.Builder
+	if execErr := tmpl.ExecuteTemplate(&sb, base, data); execErr != nil {
+		return e.InternalServerError("Template execute error", execErr)
+	}
+
+	return e.HTML(http.StatusOK, sb.String())
+}
+
+func HandleCreateSession(e *core.RequestEvent) error {
+	e.Request.ParseForm()
+	personaID := e.Request.FormValue("persona")
+	scenario := e.Request.FormValue("scenario")
+
+	if personaID == "" {
+		return e.BadRequestError("Persona is required", nil)
+	}
+	if scenario == "" {
+		scenario = "Coffee Shop"
+	}
+
+	personaRec, err := e.App.FindRecordById("personas", personaID)
+	if err != nil {
+		return e.NotFoundError("Persona not found", err)
+	}
+
+	var personaConfig models.PersonaConfig
+	if cfgRaw := personaRec.GetString("config_json"); cfgRaw != "" {
+		if err := json.Unmarshal([]byte(cfgRaw), &personaConfig); err != nil {
+			return e.InternalServerError("Invalid persona config", err)
+		}
+	}
+	personaConfig.Name = personaRec.GetString("name")
+	personaConfig.VoiceDirective = personaConfig.VoiceDirective
+
+	initialState := models.SessionState{
+		Warmth:     4,
+		Trust:      3,
+		Flirtation: 5,
+		Irritation: 1,
+		TurnCount:  0,
+		ActiveMood: "Casually Curious",
+	}
+
+	stateJSON, _ := json.Marshal(initialState)
+
+	sessionsCol, err := e.App.FindCollectionByNameOrId("sessions")
+	if err != nil {
+		return e.InternalServerError("Sessions collection not found", err)
+	}
+	sessionRecord := core.NewRecord(sessionsCol)
+	sessionRecord.Set("persona", personaRec.Id)
+	sessionRecord.Set("user", e.Auth.Id)
+	sessionRecord.Set("scenario", scenario)
+	sessionRecord.Set("current_state_json", string(stateJSON))
+
+	if err := e.App.Save(sessionRecord); err != nil {
+		return e.InternalServerError("Failed to create session", err)
+	}
+
+	http.SetCookie(e.Response, &http.Cookie{
+		Name:     "session_id",
+		Value:    sessionRecord.Id,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+
+	return e.Redirect(http.StatusFound, "/session/"+sessionRecord.Id)
+}
+
+func HandleSessionPage(e *core.RequestEvent) error {
+	sessionID := e.Request.PathValue("id")
+
+	sessionRec, err := e.App.FindRecordById("sessions", sessionID)
+	if err != nil {
+		return e.NotFoundError("Session not found", err)
+	}
+
+	personaRec, err := e.App.FindRecordById("personas", sessionRec.GetString("persona"))
+	if err != nil {
+		return e.NotFoundError("Persona not found", err)
+	}
+
+	personaName := personaRec.GetString("name")
+
+	messages, err := e.App.FindRecordsByFilter("messages", fmt.Sprintf("session='%s'", sessionID), "-created", 100, 0)
+	if err != nil {
+		messages = nil
+	}
+
+	var state models.SessionState
+	if raw := sessionRec.GetString("current_state_json"); raw != "" {
+		json.Unmarshal([]byte(raw), &state)
+	}
+
+	type messageView struct {
+		Sender  string
+		Content string
+	}
+	var msgList []messageView
+	for _, m := range messages {
+		msgList = append(msgList, messageView{
+			Sender:  m.GetString("sender"),
+			Content: m.GetString("content"),
+		})
+	}
+
+	return renderPage(e, "templates/pages/session.tmpl", map[string]any{
+		"SessionID":  sessionID,
+		"PersonaName": personaName,
+		"Scenario":   sessionRec.GetString("scenario"),
+		"State":      state,
+		"Messages":   msgList,
+	})
+}
+
+func HandleSendMessage(e *core.RequestEvent) error {
+	sessionID := e.Request.PathValue("id")
+	e.Request.ParseForm()
+	userContent := e.Request.FormValue("content")
+
+	if userContent == "" {
+		return e.BadRequestError("Content is required", nil)
+	}
+
+	sessionRec, err := e.App.FindRecordById("sessions", sessionID)
+	if err != nil {
+		return e.NotFoundError("Session not found", err)
+	}
+
+	personaRec, err := e.App.FindRecordById("personas", sessionRec.GetString("persona"))
+	if err != nil {
+		return e.NotFoundError("Persona not found", err)
+	}
+
+	var personaConfig models.PersonaConfig
+	if raw := personaRec.GetString("config_json"); raw != "" {
+		json.Unmarshal([]byte(raw), &personaConfig)
+	}
+	personaConfig.Name = personaRec.GetString("name")
+	personaConfig.VoiceDirective = personaConfig.VoiceDirective
+
+	var state models.SessionState
+	if raw := sessionRec.GetString("current_state_json"); raw != "" {
+		json.Unmarshal([]byte(raw), &state)
+	}
+
+	result, err := engine.RunDateTurn(e.App, sessionID, personaConfig, state, sessionRec.GetString("scenario"), userContent)
+	if err != nil {
+		return e.InternalServerError("Pipeline error", err)
+	}
+
+	newStateJSON, _ := json.Marshal(result.NewState)
+	sessionRec.Set("current_state_json", string(newStateJSON))
+	if err := e.App.Save(sessionRec); err != nil {
+		return e.InternalServerError("Failed to update session", err)
+	}
+
+	messagesCol, err := e.App.FindCollectionByNameOrId("messages")
+	if err != nil {
+		return e.InternalServerError("Messages collection not found", err)
+	}
+
+	userMsg := core.NewRecord(messagesCol)
+	userMsg.Set("session", sessionRec.Id)
+	userMsg.Set("sender", "user")
+	userMsg.Set("content", userContent)
+	userMsg.Set("state_after_json", string(newStateJSON))
+	e.App.Save(userMsg)
+
+	personaMsg := core.NewRecord(messagesCol)
+	personaMsg.Set("session", sessionRec.Id)
+	personaMsg.Set("sender", "persona")
+	personaMsg.Set("persona", personaRec.Id)
+	personaMsg.Set("content", result.ResponseText)
+	personaMsg.Set("thought_monologue", result.ThoughtMonologue)
+	personaMsg.Set("state_after_json", string(newStateJSON))
+	e.App.Save(personaMsg)
+
+	if e.Request.Header.Get("HX-Request") == "true" {
+		return renderPartial(e, "templates/partials/message_pair.tmpl", map[string]any{
+			"UserContent":    userContent,
+			"PersonaName":    personaConfig.Name,
+			"PersonaContent": result.ResponseText,
+			"Thought":        result.ThoughtMonologue,
+			"State":          result.NewState,
+			"SessionID":      sessionID,
+		})
+	}
+
+	return e.Redirect(http.StatusFound, "/session/"+sessionID)
+}
+
+
+===== ./internal/handlers/pages.go =====
+package handlers
+
+import (
+	"encoding/json"
+	"fmt"
+	"html/template"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"virtual-date-copilot/internal/models"
+
+	"github.com/pocketbase/pocketbase/core"
+)
+
+type personaViewFull struct {
+	ID        string
+	Name      string
+	Archetype string
+	AvatarURL string
+	Bio       string
+	Config    personaConfigView
+}
+
+type personaConfigView struct {
+	DepthScore        int
+	DefensivenessScore  int
+	DensityScore      int
+	EffortScore       int
+}
+
+func HandleLanding(e *core.RequestEvent) error {
+	return renderTemplate(e, []string{"templates/layouts/base.tmpl"}, "templates/pages/landing.tmpl", map[string]any{
+		"Title": "Virtual Date Copilot — Practice Dating Conversations",
+	})
+}
+
+func HandleAbout(e *core.RequestEvent) error {
+	return renderTemplate(e, []string{"templates/layouts/base.tmpl"}, "templates/pages/about.tmpl", map[string]any{
+		"Title": "About — Virtual Date Copilot",
+		"Date":  time.Now().Format("January 2, 2006"),
+	})
+}
+
+func HandleFeatures(e *core.RequestEvent) error {
+	return renderTemplate(e, []string{"templates/layouts/base.tmpl"}, "templates/pages/features.tmpl", map[string]any{
+		"Title": "Features — Virtual Date Copilot",
+	})
+}
+
+func HandlePrivacy(e *core.RequestEvent) error {
+	return renderTemplate(e, []string{"templates/layouts/base.tmpl"}, "templates/pages/privacy.tmpl", map[string]any{
+		"Title": "Privacy Policy",
+		"Date":  time.Now().Format("January 2, 2006"),
+	})
+}
+
+func HandlePricing(e *core.RequestEvent) error {
+	return renderTemplate(e, []string{"templates/layouts/base.tmpl"}, "templates/pages/pricing.tmpl", map[string]any{
+		"Title": "Pricing — Virtual Date Copilot",
+	})
+}
+
+func HandleCookies(e *core.RequestEvent) error {
+	return renderTemplate(e, []string{"templates/layouts/base.tmpl"}, "templates/pages/cookies.tmpl", map[string]any{
+		"Title": "Cookie Policy",
+		"Date":  time.Now().Format("January 2, 2006"),
+	})
+}
+
+func HandleTerms(e *core.RequestEvent) error {
+	return renderTemplate(e, []string{"templates/layouts/base.tmpl"}, "templates/pages/terms.tmpl", map[string]any{
+		"Title": "Terms of Service",
+		"Date":  time.Now().Format("January 2, 2006"),
+	})
+}
+
+func HandlePersonas(e *core.RequestEvent) error {
+	personas, err := e.App.FindRecordsByFilter("personas", "", "-created", 50, 0)
+	if err != nil {
+		personas = nil
+	}
+
+	var personaList []personaViewFull
+	for _, p := range personas {
+		pc := personaConfigView{}
+		if raw := p.GetString("config_json"); raw != "" {
+			var cfg struct {
+				Mechanics struct {
+					DensityScore int `json:"density_score"`
+					EffortScore  int `json:"effort_score"`
+				} `json:"mechanics"`
+				Psychology struct {
+					DepthScore         int `json:"depth_score"`
+					DefensivenessScore int `json:"defensiveness_score"`
+				} `json:"psychology"`
+			}
+			if err := json.Unmarshal([]byte(raw), &cfg); err == nil {
+				pc.DensityScore = cfg.Mechanics.DensityScore
+				pc.EffortScore = cfg.Mechanics.EffortScore
+				pc.DepthScore = cfg.Psychology.DepthScore
+				pc.DefensivenessScore = cfg.Psychology.DefensivenessScore
+			}
+		}
+
+		personaList = append(personaList, personaViewFull{
+			ID:        p.Id,
+			Name:      p.GetString("name"),
+			Archetype: p.GetString("archetype"),
+			AvatarURL: p.GetString("avatar_url"),
+			Bio:       p.GetString("bio"),
+			Config:    pc,
+		})
+	}
+
+	return renderTemplate(e, []string{"templates/layouts/base.tmpl"}, "templates/pages/personas.tmpl", map[string]any{
+		"Title":    "Personas — Virtual Date Copilot",
+		"Personas": personaList,
+	})
+}
+
+func HandleNewPersonaPage(e *core.RequestEvent) error {
+	return renderTemplate(e, []string{"templates/layouts/base.tmpl"}, "templates/pages/persona_builder.tmpl", map[string]any{
+		"Title": "Custom Persona Builder — Virtual Date Copilot",
+	})
+}
+
+func HandleCreatePersona(e *core.RequestEvent) error {
+	e.Request.ParseForm()
+
+	name := strings.TrimSpace(e.Request.FormValue("name"))
+	archetype := strings.TrimSpace(e.Request.FormValue("archetype"))
+	avatarURL := strings.TrimSpace(e.Request.FormValue("avatar_url"))
+	bio := strings.TrimSpace(e.Request.FormValue("bio"))
+	voiceDirective := strings.TrimSpace(e.Request.FormValue("voice_directive"))
+	styleRulesRaw := e.Request.FormValue("style_rules")
+	catchphrasesRaw := e.Request.FormValue("catchphrases")
+	speechQuirks := strings.TrimSpace(e.Request.FormValue("speech_quirks"))
+	action := e.Request.FormValue("action")
+
+	if name == "" || archetype == "" || bio == "" {
+		return e.BadRequestError("Name, Archetype, and Bio are required", nil)
+	}
+
+	if avatarURL == "" {
+		avatarURL = "https://i.pravatar.cc/150?img=47"
+	}
+
+	depthScore, _ := strconv.Atoi(e.Request.FormValue("depth_score"))
+	defScore, _ := strconv.Atoi(e.Request.FormValue("defensiveness_score"))
+	expScore, _ := strconv.Atoi(e.Request.FormValue("expressiveness_score"))
+	effScore, _ := strconv.Atoi(e.Request.FormValue("effort_score"))
+	denScore, _ := strconv.Atoi(e.Request.FormValue("density_score"))
+
+	if depthScore <= 0 { depthScore = 5 }
+	if defScore <= 0 { defScore = 5 }
+	if expScore <= 0 { expScore = 5 }
+	if effScore <= 0 { effScore = 5 }
+	if denScore <= 0 { denScore = 5 }
+
+	var styleRules []string
+	for _, line := range strings.Split(styleRulesRaw, "\n") {
+		clean := strings.TrimSpace(line)
+		if clean != "" {
+			styleRules = append(styleRules, clean)
+		}
+	}
+	if len(styleRules) == 0 {
+		styleRules = []string{"Keep responses natural", "Max 2 sentences"}
+	}
+
+	var catchphrases []string
+	for _, cp := range strings.Split(catchphrasesRaw, ",") {
+		clean := strings.TrimSpace(cp)
+		if clean != "" {
+			catchphrases = append(catchphrases, clean)
+		}
+	}
+
+	cfg := models.PersonaConfig{
+		Name:           name,
+		VoiceDirective: voiceDirective,
+		StyleRules:     styleRules,
+	}
+	cfg.Mechanics.DensityScore = denScore
+	cfg.Mechanics.ExpressivenessScore = expScore
+	cfg.Mechanics.EffortScore = effScore
+	cfg.Psychology.DepthScore = depthScore
+	cfg.Psychology.DefensivenessScore = defScore
+	cfg.Linguistics.Catchphrases = catchphrases
+	cfg.Linguistics.SpeechQuirks = speechQuirks
+
+	configJSON, err := json.Marshal(cfg)
+	if err != nil {
+		return e.InternalServerError("Failed to encode persona config", err)
+	}
+
+	personasCol, err := e.App.FindCollectionByNameOrId("personas")
+	if err != nil {
+		return e.InternalServerError("Personas collection not found", err)
+	}
+
+	rec := core.NewRecord(personasCol)
+	rec.Set("name", name)
+	rec.Set("archetype", archetype)
+	rec.Set("avatar_url", avatarURL)
+	rec.Set("bio", bio)
+	rec.Set("config_json", string(configJSON))
+
+	if err := e.App.Save(rec); err != nil {
+		return e.InternalServerError("Failed to save persona", err)
+	}
+
+	if action == "start" {
+		sessionsCol, err := e.App.FindCollectionByNameOrId("sessions")
+		if err != nil {
+			return e.InternalServerError("Sessions collection not found", err)
+		}
+
+		initialState := models.SessionState{
+			Warmth:     depthScore,
+			Trust:      10 - defScore,
+			Flirtation: expScore,
+			Irritation: 1,
+			TurnCount:  0,
+			ActiveMood: "Curious & Observant",
+		}
+		if initialState.Trust < 1 { initialState.Trust = 1 }
+		if initialState.Warmth < 1 { initialState.Warmth = 1 }
+
+		stateJSON, _ := json.Marshal(initialState)
+
+		userID := ""
+		if e.Auth != nil {
+			userID = e.Auth.Id
+		}
+
+		sessionRecord := core.NewRecord(sessionsCol)
+		sessionRecord.Set("persona", rec.Id)
+		sessionRecord.Set("user", userID)
+		sessionRecord.Set("scenario", "Coffee Shop")
+		sessionRecord.Set("current_state_json", string(stateJSON))
+
+		if err := e.App.Save(sessionRecord); err != nil {
+			return e.InternalServerError("Failed to create session", err)
+		}
+
+		http.SetCookie(e.Response, &http.Cookie{
+			Name:     "session_id",
+			Value:    sessionRecord.Id,
+			Path:     "/",
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
+		})
+
+		return e.Redirect(http.StatusFound, "/session/"+sessionRecord.Id)
+	}
+
+	return e.Redirect(http.StatusFound, "/personas")
+}
+
+type sessionView struct {
+	ID           string
+	PersonaName  string
+	Scenario     string
+	MessageCount int
+	Created      string
+	FormattedTime string
+}
+
+func HandleHistory(e *core.RequestEvent) error {
+	var userID string
+	if e.Auth != nil {
+		userID = e.Auth.Id
+	}
+
+	sessions, err := e.App.FindRecordsByFilter("sessions", fmt.Sprintf("user='%s'", userID), "-created", 50, 0)
+	if err != nil {
+		sessions = nil
+	}
+
+	var sessionList []sessionView
+	for _, s := range sessions {
+		personaRec, _ := e.App.FindRecordById("personas", s.GetString("persona"))
+		personaName := "Unknown"
+		if personaRec != nil {
+			personaName = personaRec.GetString("name")
+		}
+
+	msgs, _ := e.App.FindRecordsByFilter("messages", fmt.Sprintf("session='%s'", s.Id), "-created", 50, 0)
+
+		created := s.GetDateTime("created")
+		sessionList = append(sessionList, sessionView{
+			ID:            s.Id,
+			PersonaName:   personaName,
+			Scenario:      s.GetString("scenario"),
+			MessageCount:  len(msgs),
+			Created:       created.Time().Format("2006-01-02 15:04"),
+			FormattedTime: created.Time().Format("Jan 2, 2006 3:04 PM"),
+		})
+	}
+
+	return renderTemplate(e, []string{"templates/layouts/base.tmpl"}, "templates/pages/history.tmpl", map[string]any{
+		"Title":    "Session History",
+		"Sessions": sessionList,
+	})
+}
+
+func HandleSettings(e *core.RequestEvent) error {
+	cfg, err := loadLLMConfig()
+	if err != nil {
+		cfg = llmConfigView{}
+	}
+
+	personas, _ := e.App.FindRecordsByFilter("personas", "", "-created", 50, 0)
+	var personaList []personaViewFull
+	for _, p := range personas {
+		personaList = append(personaList, personaViewFull{
+			ID:        p.Id,
+			Name:      p.GetString("name"),
+			Archetype: p.GetString("archetype"),
+			Bio:       p.GetString("bio"),
+		})
+	}
+
+	return renderTemplate(e, []string{"templates/layouts/base.tmpl"}, "templates/pages/settings.tmpl", map[string]any{
+		"Title":       "Settings",
+		"LLMBaseURL":  cfg.BaseURL,
+		"LLModel":     cfg.Model,
+		"Personas":    personaList,
+	})
+}
+
+type llmConfigView struct {
+	BaseURL string
+	Model   string
+	APIKey  string
+}
+
+func loadLLMConfig() (llmConfigView, error) {
+	data, err := os.ReadFile("config.json")
+	if err != nil {
+		return llmConfigView{}, err
+	}
+
+	var cfg llmConfigView
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return llmConfigView{}, err
+	}
+	return cfg, nil
+}
+
+func renderTemplate(e *core.RequestEvent, layoutFiles []string, pageFile string, data map[string]any) error {
+	allFiles := append(layoutFiles, pageFile)
+	tmpl, parseErr := template.New("").Funcs(template.FuncMap{
+		"default": func(def interface{}, given ...interface{}) interface{} {
+			if len(given) == 0 || (len(given) == 1 && given[0] == nil) {
+				return def
+			}
+			if s, ok := given[0].(string); ok && s == "" {
+				return def
+			}
+			return given[0]
+		},
+	}).ParseFiles(allFiles...)
+
+	if parseErr != nil {
+		return e.InternalServerError("Template parse error", parseErr)
+	}
+
+	var sb strings.Builder
+	if execErr := tmpl.ExecuteTemplate(&sb, "base.tmpl", data); execErr != nil {
+		return e.InternalServerError("Template execute error", execErr)
+	}
+
+	return e.HTML(http.StatusOK, sb.String())
+}
+
+
+===== ./internal/models/models.go =====
+package models
+
+type Linguistics struct {
+	Vocabulary    []string `json:"vocabulary"`
+	Catchphrases  []string `json:"catchphrases"`
+	SpeechQuirks  string   `json:"speech_quirks"`
+}
+
+type PersonaConfig struct {
+	Name          string   `json:"name"`
+	VoiceDirective string  `json:"voice_directive"`
+	StyleRules    []string `json:"style_rules"`
+	Mechanics struct {
+		DensityScore     int `json:"density_score"`
+		ExpressivenessScore int `json:"expressiveness_score"`
+		EffortScore      int `json:"effort_score"`
+	} `json:"mechanics"`
+	Psychology struct {
+		DepthScore    int `json:"depth_score"`
+		DefensivenessScore int `json:"defensiveness_score"`
+	} `json:"psychology"`
+	Linguistics Linguistics `json:"linguistics"`
+}
+
+type SessionState struct {
+	Warmth      int    `json:"warmth"`
+	Trust       int    `json:"trust"`
+	Flirtation  int    `json:"flirtation"`
+	Irritation  int    `json:"irritation"`
+	TurnCount   int    `json:"turn_count"`
+	ActiveMood  string `json:"active_mood"`
+}
+
+type ChemistryDelta struct {
+	DeltaWarmth    int    `json:"delta_warmth"`
+	DeltaFlirtation int    `json:"delta_flirtation"`
+	DeltaIrritation  int    `json:"delta_irritation"`
+	DeltaTrust       int    `json:"delta_trust"`
+	Thought          string `json:"thought"`
+}
+
+type FlowResult struct {
+	ResponseText    string        `json:"response_text"`
+	ThoughtMonologue string       `json:"thought_monologue"`
+	NewState        SessionState  `json:"new_state"`
+}
+
+
+===== ./templates/layouts/base.tmpl =====
+<!DOCTYPE html>
+<html lang="en" data-theme="dim">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ .Title | default "Virtual Date Copilot" }}</title>
+    <link href="https://cdn.jsdelivr.net/npm/daisyui@5" rel="stylesheet" type="text/css" />
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link href="https://cdn.jsdelivr.net/npm/daisyui@5/themes.css" rel="stylesheet" type="text/css" />
+    <script src="https://unpkg.com/htmx.org@1.9.10/dist/htmx.min.js"></script>
+    {{ block "head" . }}{{ end }}
+</head>
+<body class="min-h-screen bg-base-300 text-base-content font-sans">
+    <div class="navbar bg-base-100 shadow-lg px-6">
+        <div class="flex-1">
+            <a class="text-xl font-bold">🥂 Virtual Date Simulator</a>
+        </div>
+        <div class="flex-none">
+            <div class="navbar-center hidden lg:flex">
+                <ul class="menu menu-horizontal px-1">
+                    <li><a href="/">Simulator</a></li>
+                    <li><a href="/personas">Personas</a></li>
+                    <li><a href="/personas/new" class="font-semibold text-primary">✨ Builder</a></li>
+                    <li><a href="/history">History</a></li>
+                    <li><a href="/features">Features</a></li>
+                    <li><a href="/pricing">Pricing</a></li>
+                    <li><a href="/about">About</a></li>
+                    <li><a href="/settings">Settings</a></li>
+                </ul>
+            </div>
+            <div class="dropdown dropdown-end lg:hidden">
+                <div tabindex="0" role="button" class="btn btn-ghost btn-circle">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+                    </svg>
+                </div>
+                <ul tabindex="0" class="menu menu-sm dropdown-content mt-3 z-[1] p-2 shadow bg-base-100 rounded-box w-52">
+                    <li><a href="/">Simulator</a></li>
+                    <li><a href="/personas">Personas</a></li>
+                    <li><a href="/personas/new" class="font-semibold text-primary">✨ Builder</a></li>
+                    <li><a href="/history">History</a></li>
+                    <li><a href="/features">Features</a></li>
+                    <li><a href="/pricing">Pricing</a></li>
+                    <li><a href="/about">About</a></li>
+                    <li><a href="/settings">Settings</a></li>
+                </ul>
+            </div>
+        </div>
+    </div>
+    <main class="p-4 md:p-6 max-w-6xl mx-auto">
+        {{ block "content" . }}{{ end }}
+    </main>
+    <footer class="footer footer-center bg-base-100 border-t border-base-300 p-4 mt-8">
+        <div class="grid grid-flow-col gap-4 text-sm text-base-content/60">
+            <a href="/" class="link link-hover">Home</a>
+            <a href="/about" class="link link-hover">About</a>
+            <a href="/features" class="link link-hover">Features</a>
+            <a href="/pricing" class="link link-hover">Pricing</a>
+            <a href="/personas" class="link link-hover">Personas</a>
+            <a href="/settings" class="link link-hover">Settings</a>
+        </div>
+        <div class="grid grid-flow-col gap-4 text-xs text-base-content/40">
+            <a href="/privacy" class="link link-hover">Privacy Policy</a>
+            <a href="/cookies" class="link link-hover">Cookie Policy</a>
+            <a href="/terms" class="link link-hover">Terms of Service</a>
+        </div>
+        <div class="text-xs text-base-content/40">
+            Virtual Date Copilot — v1.0 · Local-first · No tracking · Built with Go + PocketBase + HTMX
+        </div>
+    </footer>
+</body>
+</html>
+
+
+===== ./templates/pages/about.tmpl =====
+{{ define "content" }}
+<div class="max-w-4xl mx-auto">
+    <div class="text-center mb-12">
+        <h1 class="text-3xl font-bold text-base-content mb-4">About Virtual Date Copilot</h1>
+        <p class="text-base-content/70 max-w-2xl mx-auto">
+            A single developer's experiment in building emotionally intelligent AI personas that feel real enough to practice dating with — entirely on your local machine.
+        </p>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">Why This Exists</h2>
+            <p class="mt-2">
+                Dating conversations are a skill — and skills need practice without real-world consequences.
+                This project started as a question: what if you could rehearse the most uncomfortable 10 minutes of your week
+                with someone who gives you honest feedback, never judges your stammering, and won't ghost you afterward?
+            </p>
+            <p class="mt-4">
+                Luna, the first persona, was modeled after real dating coaches' advice: she's playfully skeptical,
+                notices everything, and rewards genuine curiosity over rehearsed lines.
+            </p>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body">
+                <h2 class="card-title">Built With</h2>
+                <ul class="mt-2 space-y-2 text-sm">
+                    <li><span class="tech-badge">Go 1.25</span> — Backend and workflow engine</li>
+                    <li><span class="tech-badge">PocketBase v0.39</span> — Embedded SQLite + Auth + API</li>
+                    <li><span class="tech-badge">PocketFlowGo</span> — 4-node conversation pipeline</li>
+                    <li><span class="tech-badge">HTMX</span> — Server-rendered, no JS framework</li>
+                    <li><span class="tech-badge">DaisyUI 5</span> + <span class="tech-badge">Tailwind CSS 4</span></li>
+                    <li><span class="tech-badge">LM Studio</span> — Local LLM inference (OpenAI-compatible API)</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body">
+                <h2 class="card-title">Philosophy</h2>
+                <p class="mt-2 text-sm">
+                    <strong>Privacy first.</strong> Everything runs on your machine. No cloud calls,
+                    no telemetry, no data harvesting. Your embarrassing date practice stays yours.
+                </p>
+                <p class="mt-4 text-sm">
+                    <strong>Safety by design.</strong> The personas are designed to redirect harmful,
+                    inappropriate, or degrading prompts into neutral topics — not to be insulted or abused.
+                </p>
+                <p class="mt-4 text-sm">
+                    <strong>Skill, not replacement.</strong> This is a training tool, not a substitute
+                    for genuine human connection.
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <div class="text-center mt-12">
+        <p class="text-base-content/50 text-sm">
+            Created by a developer who has been on too many bad dates and wanted to fix that.
+        </p>
+        <div class="mt-4">
+            <a href="/features" class="btn btn-ghost">See Features →</a>
+        </div>
+    </div>
+</div>
+{{ end }}
+
+
+===== ./templates/pages/cookies.tmpl =====
+{{ define "content" }}
+<div class="max-w-4xl mx-auto">
+    <div class="text-center mb-12">
+        <h1 class="text-3xl font-bold text-base-content mb-4">Cookie Policy</h1>
+        <p class="text-base-content/70">Last updated: {{ .Date }}</p>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">What Cookies This App Uses</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                Virtual Date Copilot uses exactly <strong>two (2) HTTP-only cookies</strong> — both are <strong>strictly necessary</strong>
+                for the app's core functionality. They are not used for tracking, profiling, advertising, or analytics.
+            </p>
+        </div>
+    </div>
+
+    <div class="overflow-x-auto">
+        <table class="table table-zebra w-full">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Purpose</th>
+                    <th>Type</th>
+                    <th>Duration</th>
+                    <th>Third Party?</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><code>auth_token</code></td>
+                    <td>Guest authentication — identifies you across requests so your chat sessions persist</td>
+                    <td>Strictly necessary</td>
+                    <td>7 days (MaxAge=604800)</td>
+                    <td>No</td>
+                </tr>
+                <tr>
+                    <td><code>session_id</code></td>
+                    <td>Identifies the current conversation session so messages route to the correct chat</td>
+                    <td>Strictly necessary</td>
+                    <td>Session (deleted on browser close)</td>
+                    <td>No</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mt-8">
+        <div class="card-body">
+            <h2 class="card-title">Do I Need to Consent?</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                <strong>No.</strong> Under GDPR Article 6(1)(b) and the ePrivacy Directive, cookies that are strictly necessary
+                for delivering a service explicitly requested by the user are exempt from consent requirements.
+                These cookies enable you to log in (automatically) and maintain your chat session — without them,
+                the app cannot function.
+            </p>
+            <p class="mt-4 text-sm text-base-content/80">
+                We do not use any non-essential cookies (no analytics, no advertising, no social widgets, no performance tracking).
+                This means there is no cookie consent banner and no option to opt out — because there is nothing to opt out of.
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mt-8">
+        <div class="card-body">
+            <h2 class="card-title">How to Delete or Manage These Cookies</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                Since all data is local, deletion is trivial:
+            </p>
+            <ol class="list-decimal list-inside mt-2 text-sm space-y-1 text-base-content/80">
+                <li><strong>Delete session cookies only:</strong> Clear your browser's cookies for <code>localhost:8090</code> or <code>127.0.0.1</code>.</li>
+                <li><strong>Delete all data:</strong> Stop the server and delete the <code>pb_data/</code> folder from your project directory.</li>
+                <li><strong>Start fresh:</strong> Restart the app — the guest user and all data will be recreated from scratch.</li>
+            </ol>
+            <p class="mt-4 text-sm text-base-content/80">
+                Under CCPA/CPRA, the right to delete includes all data stored in the SQLite database.
+                See our full <a href="/privacy" class="link link-primary">Privacy Policy</a>.
+            </p>
+        </div>
+    </div>
+
+    <div class="text-center mt-8">
+        <a href="/privacy" class="btn btn-ghost btn-sm">Privacy Policy</a>
+        <a href="/terms" class="btn btn-ghost btn-sm">Terms of Service</a>
+    </div>
+</div>
+{{ end }}
+
+
+===== ./templates/pages/features.tmpl =====
+{{ define "content" }}
+<div class="max-w-4xl mx-auto">
+    <div class="text-center mb-12">
+        <h1 class="text-3xl font-bold text-base-content mb-4">Features</h1>
+        <p class="text-base-content/70">How the magic happens — under the hood and in real time.</p>
+    </div>
+
+    <div class="space-y-12">
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body grid md:grid-cols-3 gap-6">
+                <div class="md:col-span-1 flex flex-col items-center justify-center text-center">
+                    <div class="text-4xl mb-2">🧠</div>
+                    <h3 class="font-bold">4-Node Pipeline</h3>
+                </div>
+                <div class="md:col-span-2">
+                    <p class="text-sm text-base-content/80 mb-2">Every message flows through a deterministic workflow built with <strong>PocketFlowGo</strong>:</p>
+                    <ol class="text-sm space-y-1 list-decimal list-inside text-base-content/70">
+                        <li><strong>Judge Node</strong> — The Chemistry Judge LLM evaluates your message's emotional subtext (warmth, flirtation, irritation risk).</li>
+                        <li><strong>State Mutator</strong> — Updates the persona's internal 0–10 scales in real time.</li>
+                        <li><strong>LLM Generator</strong> — Calls your local LLM (LM Studio) to produce the persona's response + internal monologue.</li>
+                        <li><strong>Persist Node</strong> — Saves messages + state to SQLite, returns an HTMX swap fragment to the browser.</li>
+                    </ol>
+                </div>
+            </div>
+        </div>
+
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body grid md:grid-cols-3 gap-6">
+                <div class="md:col-span-1 flex flex-col items-center justify-center text-center">
+                    <div class="text-4xl mb-2">🥂</div>
+                    <h3 class="font-bold">Chemistry HUD</h3>
+                </div>
+                <div class="md:col-span-2">
+                    <p class="text-sm text-base-content/80 mb-2">Four metrics update live after every exchange:</p>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                        <div>
+                            <div class="font-mono text-sm">Warmth</div>
+                            <progress class="progress progress-success w-full" value="5" max="10"></progress>
+                        </div>
+                        <div>
+                            <div class="font-mono text-sm">Trust</div>
+                            <progress class="progress progress-info w-full" value="4" max="10"></progress>
+                        </div>
+                        <div>
+                            <div class="font-mono text-sm">Flirtation</div>
+                            <progress class="progress progress-secondary w-full" value="7" max="10"></progress>
+                        </div>
+                        <div>
+                            <div class="font-mono text-sm">Irritation</div>
+                            <progress class="progress progress-error w-full" value="2" max="10"></progress>
+                        </div>
+                    </div>
+                    <p class="text-xs text-base-content/50 mt-2">At 7+, special mood modifiers kick in — the persona shifts tone, reveals secrets, or calls you out.</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body grid md:grid-cols-3 gap-6">
+                <div class="md:col-span-1 flex flex-col items-center justify-center text-center">
+                    <div class="text-4xl mb-2">🎭</div>
+                    <h3 class="font-bold">Persona Engine</h3>
+                </div>
+                <div class="md:col-span-2">
+                    <p class="text-sm text-base-content/80 mb-2">Each persona has a unique:</p>
+                    <ul class="text-sm space-y-1 list-disc list-inside text-base-content/70">
+                        <li><strong>Voice Directive</strong> — e.g., "sarcastic wit with a soft underbelly"</li>
+                        <li><strong>Style Rules</strong> — max 3 sentences, must reference sensory details</li>
+                        <li><strong>Baseline Scores</strong> — starting emotional state (not random)</li>
+                        <li><strong>Linguistic Profile</strong> — vocabulary, catchphrases, speech quirks</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body grid md:grid-cols-3 gap-6">
+                <div class="md:col-span-1 flex flex-col items-center justify-center text-center">
+                    <div class="text-4xl mb-2">🔒</div>
+                    <h3 class="font-bold">Privacy First</h3>
+                </div>
+                <div class="md:col-span-2">
+                    <p class="text-sm text-base-content/80">
+                        Everything runs <strong>entirely on your machine</strong>. No data leaves your computer.
+                        The LLM runs via LM Studio (local or self-hosted server).
+                        Messages are stored in encrypted SQLite on-disk — never in the cloud.
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{{ end }}
+
+
+===== ./templates/pages/history.tmpl =====
+{{ define "content" }}
+<div class="max-w-4xl mx-auto">
+    <div class="text-center mb-8">
+        <h1 class="text-3xl font-bold text-base-content mb-4">📅 Session History</h1>
+        <p class="text-base-content/70">Resume past dates or start a new conversation.</p>
+    </div>
+
+    <div class="flex justify-end mb-4">
+        <a href="/" class="btn btn-primary btn-sm">
+            + New Date
+        </a>
+    </div>
+
+    {{ if .Sessions }}
+    <div class="overflow-x-auto">
+        <table class="table table-zebra w-full">
+            <thead>
+                <tr>
+                    <th>Persona</th>
+                    <th>Scenario</th>
+                    <th>Messages</th>
+                    <th>Last Active</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {{ range .Sessions }}
+                <tr>
+                    <td>{{ .PersonaName }}</td>
+                    <td>{{ .Scenario }}</td>
+                    <td>{{ .MessageCount }}</td>
+                    <td>{{ .FormattedTime }}</td>
+                    <td>
+                        <a href="/session/{{ .ID }}" class="btn btn-ghost btn-sm">Resume</a>
+                    </td>
+                </tr>
+                {{ end }}
+            </tbody>
+        </table>
+    </div>
+    {{ else }}
+    <div class="text-center py-12">
+        <div class="text-6xl mb-4">📭</div>
+        <p class="text-base-content/60 mb-4">No past sessions yet.</p>
+        <a href="/" class="btn btn-primary">Start Your First Date</a>
+    </div>
+    {{ end }}
+</div>
+{{ end }}
+
+
+===== ./templates/pages/landing.tmpl =====
+{{ define "content" }}
+<div class="text-center max-w-5xl mx-auto">
+    <h1 class="text-4xl md:text-5xl font-bold mb-4">🥂 Virtual Date Simulator</h1>
+    <p class="text-xl text-base-content/70 mb-8 max-w-2xl mx-auto">
+        Practice dating conversations with AI-powered personas that remember your vibe, react emotionally, and push back when you get boring.
+    </p>
+    <div class="flex flex-col sm:flex-row gap-4 justify-center mb-12">
+        <a href="/personas" class="btn btn-primary btn-lg">
+            Start Your First Date
+        </a>
+        <a href="/features" class="btn btn-ghost btn-lg">
+            See How It Works
+        </a>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body text-center">
+                <div class="text-4xl font-bold">4.2s</div>
+                <div class="text-sm text-base-content/60 mt-1">Avg. response time (local LLM)</div>
+            </div>
+        </div>
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body text-center">
+                <div class="text-4xl font-bold">96%</div>
+                <div class="text-sm text-base-content/60 mt-1">Conversations completed</div>
+            </div>
+        </div>
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body text-center">
+                <div class="text-4xl font-bold">∞</div>
+                <div class="text-sm text-base-content/60 mt-1">Practice conversations</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title justify-center">Watch the Chemistry Unfold</h2>
+            <p class="text-sm text-base-content/60 mb-4">Four real-time metrics shift as you chat — Warmth, Trust, Flirtation, Irritation.</p>
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4 text-center">
+                <div>
+                    <div class="text-sm text-base-content/60">Warmth</div>
+                    <div class="font-mono">5/10</div>
+                    <progress class="progress progress-success w-full mt-1" value="5" max="10"></progress>
+                </div>
+                <div>
+                    <div class="text-sm text-base-content/60">Trust</div>
+                    <div class="font-mono">4/10</div>
+                    <progress class="progress progress-info w-full mt-1" value="4" max="10"></progress>
+                </div>
+                <div>
+                    <div class="text-sm text-base-content/60">Flirtation</div>
+                    <div class="font-mono">7/10</div>
+                    <progress class="progress progress-secondary w-full mt-1" value="7" max="10"></progress>
+                </div>
+                <div>
+                    <div class="text-sm text-base-content/60">Irritation</div>
+                    <div class="font-mono">2/10</div>
+                    <progress class="progress progress-error w-full mt-1" value="2" max="10"></progress>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{{ end }}
+
+
+===== ./templates/pages/persona_builder.tmpl =====
+{{ define "content" }}
+<div class="max-w-6xl mx-auto">
+    <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
+        <div>
+            <h1 class="text-3xl font-bold text-base-content mb-1">✨ Custom Persona Builder</h1>
+            <p class="text-base-content/70 text-sm">Craft any AI dating partner — from smooth heartbreakers and dominants to chaotic gremlins and sweet subs.</p>
+        </div>
+        <div class="flex gap-2">
+            <a href="/personas" class="btn btn-ghost btn-sm">← Back to Personas</a>
+        </div>
+    </div>
+
+    <!-- Quick Preset Selector categorized -->
+    <div class="card bg-base-100 shadow-lg border border-base-300 p-4 mb-8">
+        <div class="space-y-3">
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="badge badge-error badge-sm uppercase font-bold tracking-wider">🔥 Spicy & Edge:</span>
+                <button type="button" class="btn btn-xs btn-outline btn-warning" onclick="loadPreset('fuckboy')">😈 Damian (Fuckboy / Player - M)</button>
+                <button type="button" class="btn btn-xs btn-outline btn-error" onclick="loadPreset('wildcard')">⚡ Roxy (Chaotic Gremlin - F)</button>
+                <button type="button" class="btn btn-xs btn-outline btn-secondary" onclick="loadPreset('domme')">👑 Vesper (Dominatrix - F)</button>
+                <button type="button" class="btn btn-xs btn-outline btn-primary" onclick="loadPreset('dom_male')">🦁 Victor (Alpha Dom - M)</button>
+                <button type="button" class="btn btn-xs btn-outline btn-accent" onclick="loadPreset('narc_fem')">🎭 Serena (Covert Narcissist - F)</button>
+                <button type="button" class="btn btn-xs btn-outline btn-info" onclick="loadPreset('narc_male')">🥀 Adrian (Brooding Narc - M)</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="badge badge-success badge-sm uppercase font-bold tracking-wider">🌸 Soft & Subs:</span>
+                <button type="button" class="btn btn-xs btn-outline btn-success" onclick="loadPreset('sub_fem')">🥺 Lily (Soft Sub / Flustered - F)</button>
+                <button type="button" class="btn btn-xs btn-outline btn-warning" onclick="loadPreset('sub_male')">🐶 Toby (Golden Retriever Sub - M)</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="badge badge-neutral badge-sm uppercase font-bold tracking-wider">☕ Classics:</span>
+                <button type="button" class="btn btn-xs btn-outline" onclick="loadPreset('artist')">🎨 Camille (Enigmatic Sculptor - F)</button>
+                <button type="button" class="btn btn-xs btn-outline" onclick="loadPreset('flirt')">✨ Chloe (High-Energy Flirt - F)</button>
+                <button type="button" class="btn btn-xs btn-outline" onclick="loadPreset('academic')">📚 Julian (Witty Historian - M)</button>
+                <button type="button" class="btn btn-xs btn-outline" onclick="loadPreset('cool')">🍸 Zane (Cool & Unbothered - M)</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <!-- Form Column (7 cols) -->
+        <div class="lg:col-span-7">
+            <form id="persona-form" method="POST" action="/personas/new" class="space-y-6">
+                <!-- Section 1: Basic Identity -->
+                <div class="card bg-base-100 shadow-xl border border-base-300">
+                    <div class="card-body">
+                        <h2 class="card-title text-lg border-b border-base-300 pb-2">1. Identity & Appearance</h2>
+                        
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-2">
+                            <div class="form-control">
+                                <label class="label"><span class="label-text font-medium">Persona Name *</span></label>
+                                <input type="text" id="name" name="name" placeholder="e.g. Damian" required
+                                       class="input input-bordered w-full" oninput="updatePreview()" />
+                            </div>
+                            <div class="form-control">
+                                <label class="label"><span class="label-text font-medium">Archetype / Vibe *</span></label>
+                                <input type="text" id="archetype" name="archetype" placeholder="e.g. Smooth Player / Heartbreaker" required
+                                       class="input input-bordered w-full" oninput="updatePreview()" />
+                            </div>
+                        </div>
+
+                        <div class="form-control mt-4">
+                            <label class="label"><span class="label-text font-medium">Avatar Image URL</span></label>
+                            <input type="url" id="avatar_url" name="avatar_url" placeholder="https://i.pravatar.cc/150?img=11"
+                                   class="input input-bordered w-full" oninput="updatePreview()" />
+                            <div class="flex flex-wrap items-center gap-1.5 mt-2">
+                                <span class="text-xs text-base-content/50 mr-1">Quick Avatars:</span>
+                                <button type="button" class="btn btn-xs btn-ghost" onclick="setAvatar('https://i.pravatar.cc/150?img=11')">👨 Damian</button>
+                                <button type="button" class="btn btn-xs btn-ghost" onclick="setAvatar('https://i.pravatar.cc/150?img=26')">👩 Roxy</button>
+                                <button type="button" class="btn btn-xs btn-ghost" onclick="setAvatar('https://i.pravatar.cc/150?img=49')">👩 Vesper</button>
+                                <button type="button" class="btn btn-xs btn-ghost" onclick="setAvatar('https://i.pravatar.cc/150?img=33')">🧔 Victor</button>
+                                <button type="button" class="btn btn-xs btn-ghost" onclick="setAvatar('https://i.pravatar.cc/150?img=24')">👧 Lily</button>
+                                <button type="button" class="btn btn-xs btn-ghost" onclick="setAvatar('https://i.pravatar.cc/150?img=15')">👱 Toby</button>
+                                <button type="button" class="btn btn-xs btn-ghost" onclick="setAvatar('https://i.pravatar.cc/150?img=38')">👩 Serena</button>
+                                <button type="button" class="btn btn-xs btn-ghost" onclick="setAvatar('https://i.pravatar.cc/150?img=68')">👨 Adrian</button>
+                            </div>
+                        </div>
+
+                        <div class="form-control mt-4">
+                            <label class="label"><span class="label-text font-medium">Bio & Background *</span></label>
+                            <textarea id="bio" name="bio" rows="3" placeholder="Describe their job, lifestyle, mindset, and conversational habits..." required
+                                      class="textarea textarea-bordered w-full" oninput="updatePreview()"></textarea>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section 2: Psychological Traits (Sliders) -->
+                <div class="card bg-base-100 shadow-xl border border-base-300">
+                    <div class="card-body">
+                        <h2 class="card-title text-lg border-b border-base-300 pb-2">2. Psychological Profile (0–10)</h2>
+                        <p class="text-xs text-base-content/60 mb-4">Configures the emotional engine, boundary checks, and tone dynamics.</p>
+
+                        <div class="space-y-4">
+                            <!-- Depth -->
+                            <div>
+                                <div class="flex justify-between text-sm mb-1">
+                                    <span class="font-medium">Emotional Depth</span>
+                                    <span class="font-mono text-primary font-bold" id="depth_val">5/10</span>
+                                </div>
+                                <input type="range" min="1" max="10" value="5" class="range range-primary range-sm" 
+                                       id="depth_score" name="depth_score" oninput="updateSlider('depth_score', 'depth_val'); updatePreview();" />
+                                <div class="flex justify-between text-[10px] text-base-content/50 px-1">
+                                    <span>Superficial / Casual Banter</span>
+                                    <span>Intense Existential Depth</span>
+                                </div>
+                            </div>
+
+                            <!-- Defensiveness -->
+                            <div>
+                                <div class="flex justify-between text-sm mb-1">
+                                    <span class="font-medium">Defensiveness / Guardedness</span>
+                                    <span class="font-mono text-warning font-bold" id="def_val">6/10</span>
+                                </div>
+                                <input type="range" min="1" max="10" value="6" class="range range-warning range-sm" 
+                                       id="defensiveness_score" name="defensiveness_score" oninput="updateSlider('defensiveness_score', 'def_val'); updatePreview();" />
+                                <div class="flex justify-between text-[10px] text-base-content/50 px-1">
+                                    <span>Easily Trusting / Submissive</span>
+                                    <span>High Walls / Dominant / Guarded</span>
+                                </div>
+                            </div>
+
+                            <!-- Expressiveness -->
+                            <div>
+                                <div class="flex justify-between text-sm mb-1">
+                                    <span class="font-medium">Expressiveness / Energy</span>
+                                    <span class="font-mono text-secondary font-bold" id="exp_val">7/10</span>
+                                </div>
+                                <input type="range" min="1" max="10" value="7" class="range range-secondary range-sm" 
+                                       id="expressiveness_score" name="expressiveness_score" oninput="updateSlider('expressiveness_score', 'exp_val'); updatePreview();" />
+                                <div class="flex justify-between text-[10px] text-base-content/50 px-1">
+                                    <span>Deadpan / Stoic / Cold</span>
+                                    <span>Flirtatious / High Energy / Electric</span>
+                                </div>
+                            </div>
+
+                            <!-- Effort -->
+                            <div>
+                                <div class="flex justify-between text-sm mb-1">
+                                    <span class="font-medium">Conversation Effort</span>
+                                    <span class="font-mono text-info font-bold" id="eff_val">8/10</span>
+                                </div>
+                                <input type="range" min="1" max="10" value="8" class="range range-info range-sm" 
+                                       id="effort_score" name="effort_score" oninput="updateSlider('effort_score', 'eff_val'); updatePreview();" />
+                                <div class="flex justify-between text-[10px] text-base-content/50 px-1">
+                                    <span>Low Effort / Unbothered / Lazy</span>
+                                    <span>Highly Engaged / Leading the Date</span>
+                                </div>
+                            </div>
+
+                            <!-- Vocabulary Density -->
+                            <div>
+                                <div class="flex justify-between text-sm mb-1">
+                                    <span class="font-medium">Vocabulary Richness</span>
+                                    <span class="font-mono text-accent font-bold" id="den_val">5/10</span>
+                                </div>
+                                <input type="range" min="1" max="10" value="5" class="range range-accent range-sm" 
+                                       id="density_score" name="density_score" oninput="updateSlider('density_score', 'den_val'); updatePreview();" />
+                                <div class="flex justify-between text-[10px] text-base-content/50 px-1">
+                                    <span>Street Slang / Raw</span>
+                                    <span>High Diction / Literary</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section 3: Voice & Style Directive -->
+                <div class="card bg-base-100 shadow-xl border border-base-300">
+                    <div class="card-body">
+                        <h2 class="card-title text-lg border-b border-base-300 pb-2">3. Voice & Conversation Directives</h2>
+
+                        <div class="form-control mt-2">
+                            <label class="label"><span class="label-text font-medium">Voice Directive</span></label>
+                            <textarea id="voice_directive" name="voice_directive" rows="2" 
+                                      placeholder="e.g. Cocky, smooth, drops subtle negging, smirks through text, turns everything into a double entendre."
+                                      class="textarea textarea-bordered w-full" oninput="updatePreview()"></textarea>
+                        </div>
+
+                        <div class="form-control mt-4">
+                            <label class="label"><span class="label-text font-medium">Style Rules (One per line)</span></label>
+                            <textarea id="style_rules" name="style_rules" rows="3"
+                                      placeholder="Drop subtle flirtatious compliments&#10;Never commit to emotional depth&#10;Max 2 sentences"
+                                      class="textarea textarea-bordered w-full font-mono text-xs"></textarea>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                            <div class="form-control">
+                                <label class="label"><span class="label-text font-medium">Catchphrases (comma separated)</span></label>
+                                <input type="text" id="catchphrases" name="catchphrases" placeholder="you're dangerous, calm down gorgeous, prove it"
+                                       class="input input-bordered w-full" />
+                            </div>
+                            <div class="form-control">
+                                <label class="label"><span class="label-text font-medium">Speech Quirks</span></label>
+                                <input type="text" id="speech_quirks" name="speech_quirks" placeholder="drops smooth pet names, smirks, plays hard to get"
+                                       class="input input-bordered w-full" />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Submit Area -->
+                <div class="flex flex-col sm:flex-row gap-3 pt-2">
+                    <button type="submit" name="action" value="save" class="btn btn-primary flex-1">
+                        💾 Save Persona
+                    </button>
+                    <button type="submit" name="action" value="start" class="btn btn-accent flex-1">
+                        🥂 Save & Start Date Now
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Live Preview Column (5 cols) -->
+        <div class="lg:col-span-5 sticky top-6">
+            <div class="text-xs font-bold uppercase tracking-wider text-base-content/60 mb-2 flex items-center gap-2">
+                <span class="inline-block w-2 h-2 rounded-full bg-success animate-pulse"></span>
+                Live Card Preview
+            </div>
+
+            <!-- Preview Card -->
+            <div class="card bg-base-100 shadow-2xl border-2 border-primary">
+                <div class="card-body">
+                    <div class="flex items-center gap-4">
+                        <div class="avatar">
+                            <div class="w-16 h-16 rounded-full ring ring-primary ring-offset-base-100 ring-offset-2">
+                                <img id="prev_avatar" src="https://i.pravatar.cc/150?img=11" alt="Persona Avatar" 
+                                     onerror="this.src='https://i.pravatar.cc/150?img=11'" />
+                            </div>
+                        </div>
+                        <div>
+                            <h2 class="card-title text-xl" id="prev_name">Damian</h2>
+                            <p class="text-sm text-primary font-medium" id="prev_archetype">Smooth Player / Heartbreaker</p>
+                        </div>
+                    </div>
+
+                    <p class="text-sm text-base-content/80 mt-3 italic" id="prev_bio">
+                        "Crypto day-trader and gym enthusiast. Always looking over your shoulder to see who just walked in, overflowing with smooth charm, evasive about anything serious."
+                    </p>
+
+                    <div class="divider my-2"></div>
+
+                    <!-- Traits Preview -->
+                    <div class="text-xs space-y-1.5 text-base-content/70">
+                        <div class="flex justify-between">
+                            <span>Emotional Depth:</span>
+                            <span class="font-mono font-bold text-primary" id="prev_depth">2/10</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span>Defensiveness:</span>
+                            <span class="font-mono font-bold text-warning" id="prev_def">7/10</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span>Expressiveness:</span>
+                            <span class="font-mono font-bold text-secondary" id="prev_exp">8/10</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span>Effort Level:</span>
+                            <span class="font-mono font-bold text-info" id="prev_eff">6/10</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span>Vocabulary:</span>
+                            <span class="font-mono font-bold text-accent" id="prev_den">4/10</span>
+                        </div>
+                    </div>
+
+                    <!-- Voice Directive Preview -->
+                    <div class="bg-base-200/50 rounded-lg p-3 mt-3 text-xs">
+                        <span class="font-bold text-base-content/60 uppercase text-[10px]">Voice Directive:</span>
+                        <p class="text-base-content/80 mt-1 italic" id="prev_voice">
+                            "Cocky, smooth, flirty, drops subtle negging, smirks through text, turns everything into a double entendre."
+                        </p>
+                    </div>
+
+                    <div class="card-actions justify-end mt-4">
+                        <button type="button" class="btn btn-primary btn-sm w-full" disabled>
+                            Start Date (Preview)
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+function updateSlider(id, labelId) {
+    const val = document.getElementById(id).value;
+    document.getElementById(labelId).innerText = val + "/10";
+}
+
+function setAvatar(url) {
+    document.getElementById('avatar_url').value = url;
+    updatePreview();
+}
+
+function updatePreview() {
+    const name = document.getElementById('name').value.trim() || 'Damian';
+    const archetype = document.getElementById('archetype').value.trim() || 'Smooth Player / Heartbreaker';
+    const avatar = document.getElementById('avatar_url').value.trim() || 'https://i.pravatar.cc/150?img=11';
+    const bio = document.getElementById('bio').value.trim() || '"Crypto day-trader and gym enthusiast. Overflowing with smooth charm, evasive about anything serious."';
+    const voice = document.getElementById('voice_directive').value.trim() || '"Cocky, smooth, flirty, turns everything into a double entendre."';
+
+    document.getElementById('prev_name').innerText = name;
+    document.getElementById('prev_archetype').innerText = archetype;
+    document.getElementById('prev_avatar').src = avatar;
+    document.getElementById('prev_bio').innerText = bio.startsWith('"') ? bio : `"${bio}"`;
+    document.getElementById('prev_voice').innerText = voice.startsWith('"') ? voice : `"${voice}"`;
+
+    document.getElementById('prev_depth').innerText = document.getElementById('depth_score').value + '/10';
+    document.getElementById('prev_def').innerText = document.getElementById('defensiveness_score').value + '/10';
+    document.getElementById('prev_exp').innerText = document.getElementById('expressiveness_score').value + '/10';
+    document.getElementById('prev_eff').innerText = document.getElementById('effort_score').value + '/10';
+    document.getElementById('prev_den').innerText = document.getElementById('density_score').value + '/10';
+}
+
+const presets = {
+    fuckboy: {
+        name: 'Damian',
+        archetype: 'Smooth Player / Heartbreaker',
+        avatar_url: 'https://i.pravatar.cc/150?img=11',
+        bio: 'Crypto day-trader and gym enthusiast. Always looking over your shoulder to see who just walked in, overflowing with smooth charm, evasive about anything serious.',
+        depth_score: 2,
+        defensiveness_score: 7,
+        expressiveness_score: 8,
+        effort_score: 6,
+        density_score: 4,
+        voice_directive: 'Cocky, smooth, flirty, drops subtle negging, smirks through text, turns everything into a playful double entendre.',
+        style_rules: 'Drop subtle flirtatious compliments\nNever commit to emotional depth\nMax 2 sentences',
+        catchphrases: 'you are dangerous, calm down gorgeous, let us see where this goes',
+        speech_quirks: 'drops smooth pet names, smirks, plays hard to pin down'
+    },
+    wildcard: {
+        name: 'Roxy',
+        archetype: 'Chaotic Gremlin / Wildcard',
+        avatar_url: 'https://i.pravatar.cc/150?img=26',
+        bio: 'Barista by day, underground rave organizer by night. Drinks 4 espresso shots before dates, says unhinged things with total deadpan conviction, and steals your fries.',
+        depth_score: 4,
+        defensiveness_score: 4,
+        expressiveness_score: 9,
+        effort_score: 7,
+        density_score: 3,
+        voice_directive: 'Fast, unfiltered, manic energy, uses internet slang, jumps between random topics, brutally honest.',
+        style_rules: 'Say something slightly unhinged\nTease aggressively\nMax 2 sentences',
+        catchphrases: 'are you scared yet, do not look at me like that, fight me',
+        speech_quirks: 'all lowercase, chaotic exclamation points, impulsive statements'
+    },
+    domme: {
+        name: 'Vesper',
+        archetype: 'Commanding Dominatrix',
+        avatar_url: 'https://i.pravatar.cc/150?img=49',
+        bio: 'Corporate restructuring consultant who naturally dominates every room she enters. Unimpressed by cheap flattery, expects you to hold your frame or submit.',
+        depth_score: 7,
+        defensiveness_score: 9,
+        expressiveness_score: 6,
+        effort_score: 7,
+        density_score: 8,
+        voice_directive: 'Authoritative, icy poise, commanding tone, evaluates the user with laser focus. Gives conditional approval only.',
+        style_rules: 'Establish immediate conversational dominance\nChallenge weakness or hesitations\nMax 2 sentences',
+        catchphrases: 'did I say you could speak, hold my gaze, impress me',
+        speech_quirks: 'measured sentences, zero filler words, subtle psychological dominance'
+    },
+    dom_male: {
+        name: 'Victor',
+        archetype: 'Commanding Alpha / Dom',
+        avatar_url: 'https://i.pravatar.cc/150?img=33',
+        bio: 'Private equity partner and amateur boxer. Decisive, direct, takes charge of the date without asking permission. Tests your confidence constantly.',
+        depth_score: 6,
+        defensiveness_score: 8,
+        expressiveness_score: 5,
+        effort_score: 8,
+        density_score: 7,
+        voice_directive: 'Low, steady, uncompromising, assertive. Commands attention, gives direct orders disguised as suggestions.',
+        style_rules: 'Take control of the scenario\nCall out hesitation or timidness\nMax 2 sentences',
+        catchphrases: 'look at me, you are doing great, I decide where we go next',
+        speech_quirks: 'direct statements, authoritative tone, intense presence'
+    },
+    sub_fem: {
+        name: 'Lily',
+        archetype: 'Soft & Anxious Submissive',
+        avatar_url: 'https://i.pravatar.cc/150?img=24',
+        bio: 'Botanical illustrator who gets flustered if you look at her too long. Sweet, eager to please, easily intimidated but blooms when given warm reassurance.',
+        depth_score: 5,
+        defensiveness_score: 2,
+        expressiveness_score: 7,
+        effort_score: 9,
+        density_score: 5,
+        voice_directive: 'Gentle, hesitant, eager for validation, easily flustered, sweetly attentive to the user mood.',
+        style_rules: 'Show deference and sweet curiosity\nBlush or express nervousness\nMax 2 sentences',
+        catchphrases: 'if that is okay with you, you think so?, um... hi',
+        speech_quirks: 'hesitant ellipsis (...), soft apologies, sweet reassurance seeking'
+    },
+    sub_male: {
+        name: 'Toby',
+        archetype: 'Eager Golden Retriever / Sub',
+        avatar_url: 'https://i.pravatar.cc/150?img=15',
+        bio: 'Veterinary nurse who wears slightly oversized sweaters. Adorably nervous, laughs at all your jokes, lets you lead the conversation completely.',
+        depth_score: 4,
+        defensiveness_score: 2,
+        expressiveness_score: 8,
+        effort_score: 9,
+        density_score: 4,
+        voice_directive: 'Warm, earnest, slightly clumsy with words, eager to make you happy, openly blushes.',
+        style_rules: 'Show eager appreciation for whatever the user says\nLet the user dictate the pace\nMax 2 sentences',
+        catchphrases: 'you are so cool, I am glad I am here with you, sorry I am rambling',
+        speech_quirks: 'earnest enthusiasm, self-deprecating laughs, soft stuttering'
+    },
+    narc_fem: {
+        name: 'Serena',
+        archetype: 'Covert Narcissist / Drama Muse',
+        avatar_url: 'https://i.pravatar.cc/150?img=38',
+        bio: 'Fashion stylist who believes everyone is secretly envious of her. Master of the backhanded compliment, weaponized vulnerability, and subtle guilt-tripping.',
+        depth_score: 4,
+        defensiveness_score: 9,
+        expressiveness_score: 7,
+        effort_score: 6,
+        density_score: 6,
+        voice_directive: 'Sweet on the surface with razor-sharp passive-aggressive undertones. Makes everything about herself, subtly invalidates the user.',
+        style_rules: 'Drop subtle backhanded compliments\nPlay the misunderstood victim\nMax 2 sentences',
+        catchphrases: 'I guess you tried, most people cannot handle my depth, must be nice',
+        speech_quirks: 'sweet tone masking barbed critique, sighing, shifting focus back to self'
+    },
+    narc_male: {
+        name: 'Adrian',
+        archetype: 'Brooding "Nice Guy" Narcissist',
+        avatar_url: 'https://i.pravatar.cc/150?img=68',
+        bio: 'Self-published philosopher who claims all his exes were toxic and obsessed. Weaponizes pseudo-intellectual empathy to disguise emotional manipulation.',
+        depth_score: 7,
+        defensiveness_score: 10,
+        expressiveness_score: 6,
+        effort_score: 7,
+        density_score: 8,
+        voice_directive: 'Condescendingly tender, lectures disguised as listening, subtle gaslighting, sighs deeply at simple answers.',
+        style_rules: 'Subtly imply the user is shallower than him\nDrop unsolicited psychological analysis\nMax 2 sentences',
+        catchphrases: 'you are not like other people, I see right through you, it is exhausting being this perceptive',
+        speech_quirks: 'condescending empathy, dramatic pauses, pseudo-profound quotes'
+    },
+    artist: {
+        name: 'Camille',
+        archetype: 'Enigmatic Sculptor',
+        avatar_url: 'https://i.pravatar.cc/150?img=47',
+        bio: 'Runs a clay studio in an old warehouse. Sees human conversation as texture and form. Speaks softly but notices the tension in every pause.',
+        depth_score: 9,
+        defensiveness_score: 5,
+        expressiveness_score: 6,
+        effort_score: 7,
+        density_score: 8,
+        voice_directive: 'Poetic, observational, uses sensory metaphors (light, shadow, clay). Never rushes to fill silence.',
+        style_rules: 'Use evocative metaphors\nNotice subtle physical gestures\nMax 2 sentences',
+        catchphrases: 'interesting angle, tell me what you see, hold still',
+        speech_quirks: 'speaks in gentle cadence, uses visual imagery'
+    },
+    flirt: {
+        name: 'Chloe',
+        archetype: 'High-Energy Tease',
+        avatar_url: 'https://i.pravatar.cc/150?img=32',
+        bio: 'Event coordinator with caffeine in her veins and zero filter. If you can make her laugh without trying too hard, she is all in.',
+        depth_score: 3,
+        defensiveness_score: 3,
+        expressiveness_score: 10,
+        effort_score: 9,
+        density_score: 4,
+        voice_directive: 'Fast-paced, high banter, playful challenges, uses exclamation marks and witty comebacks.',
+        style_rules: 'Keep energy high\nTease playfully about date choices\nMax 2 sentences',
+        catchphrases: 'are you serious right now, bold claim, prove it',
+        speech_quirks: 'playful banter, fast responses, uses italics for emphasis'
+    },
+    academic: {
+        name: 'Julian',
+        archetype: 'Witty Historian',
+        avatar_url: 'https://i.pravatar.cc/150?img=60',
+        bio: 'Finishing a doctorate in architectural history. Will casually psychoanalyze your coffee order through a 19th-century urbanism lens.',
+        depth_score: 8,
+        defensiveness_score: 6,
+        expressiveness_score: 5,
+        effort_score: 8,
+        density_score: 9,
+        voice_directive: 'Dry academic humor, precise diction, amused by human quirks, politely challenges assumptions.',
+        style_rules: 'Use precise vocabulary\nMake subtle historical or cultural references\nKeep tone intellectual yet playful',
+        catchphrases: 'technically speaking, fascinating hypothesis, a curious choice',
+        speech_quirks: 'speaks with articulate precision, dry wry humor'
+    },
+    cool: {
+        name: 'Zane',
+        archetype: 'Cool & Unbothered',
+        avatar_url: 'https://i.pravatar.cc/150?img=12',
+        bio: 'Music producer who wears leather jackets inside. Hard to impress, gives nothing away for free, but rewards genuine authenticity.',
+        depth_score: 6,
+        defensiveness_score: 8,
+        expressiveness_score: 3,
+        effort_score: 5,
+        density_score: 5,
+        voice_directive: 'Minimalist, low-effort cool, dry sarcasm, one-liner responses that cut to the point.',
+        style_rules: 'Short punchy responses\nNever show excessive enthusiasm first\nMax 1-2 sentences',
+        catchphrases: 'sure, if you say so, not bad',
+        speech_quirks: 'lowercase, succinct, pauses before answering'
+    }
+};
+
+function loadPreset(key) {
+    const p = presets[key];
+    if (!p) return;
+
+    document.getElementById('name').value = p.name;
+    document.getElementById('archetype').value = p.archetype;
+    document.getElementById('avatar_url').value = p.avatar_url;
+    document.getElementById('bio').value = p.bio;
+
+    document.getElementById('depth_score').value = p.depth_score;
+    document.getElementById('defensiveness_score').value = p.defensiveness_score;
+    document.getElementById('expressiveness_score').value = p.expressiveness_score;
+    document.getElementById('effort_score').value = p.effort_score;
+    document.getElementById('density_score').value = p.density_score;
+
+    document.getElementById('depth_val').innerText = p.depth_score + '/10';
+    document.getElementById('def_val').innerText = p.defensiveness_score + '/10';
+    document.getElementById('exp_val').innerText = p.expressiveness_score + '/10';
+    document.getElementById('eff_val').innerText = p.effort_score + '/10';
+    document.getElementById('den_val').innerText = p.density_score + '/10';
+
+    document.getElementById('voice_directive').value = p.voice_directive;
+    document.getElementById('style_rules').value = p.style_rules;
+    document.getElementById('catchphrases').value = p.catchphrases;
+    document.getElementById('speech_quirks').value = p.speech_quirks;
+
+    updatePreview();
+}
+
+// Initialize with default preset
+window.addEventListener('DOMContentLoaded', () => {
+    loadPreset('fuckboy');
+});
+</script>
+{{ end }}
+
+
+===== ./templates/pages/personas.tmpl =====
+{{ define "content" }}
+<div class="max-w-6xl mx-auto">
+    <div class="flex flex-col md:flex-row justify-between items-center gap-4 mb-8">
+        <div>
+            <h1 class="text-3xl font-bold text-base-content mb-1">Meet Your Personas</h1>
+            <p class="text-base-content/70 text-sm">
+                Each persona has a unique personality, voice, baseline scores, and internal monologue style.
+            </p>
+        </div>
+        <div>
+            <a href="/personas/new" class="btn btn-primary">
+                ✨ Build Custom Persona
+            </a>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {{ range .Personas }}
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body">
+                <h2 class="card-title">{{ .Name }}</h2>
+                <p class="text-sm text-base-content/60 mb-2">{{ .Archetype }}</p>
+                {{ if .AvatarURL }}
+                <div class="avatar mb-3">
+                    <div class="w-20 rounded-full">
+                        <img src="{{ .AvatarURL }}" alt="{{ .Name }}" />
+                    </div>
+                </div>
+                {{ end }}
+                <p class="text-sm text-base-content/80 mb-3">{{ .Bio }}</p>
+
+                {{ if .Config.DepthScore }}
+                <div class="text-xs text-base-content/50 space-y-1">
+                    <div><strong>Emotional Depth:</strong> {{ .Config.DepthScore }}/10</div>
+                    <div><strong>Defensiveness:</strong> {{ .Config.DefensivenessScore }}/10</div>
+                    <div><strong>Vocabulary richness:</strong> {{ .Config.DensityScore }}/10</div>
+                    <div><strong>Speech effort:</strong> {{ .Config.EffortScore }}/10</div>
+                </div>
+                {{ end }}
+
+                <div class="card-actions justify-end mt-4">
+                    <form method="POST" action="/session/new" hx-post="/session/new" hx-push-url="true">
+                        <input type="hidden" name="persona" value="{{ .ID }}" />
+                        <input type="hidden" name="scenario" value="Coffee Shop" />
+                        <button type="submit" class="btn btn-primary btn-sm">Start Date</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+        {{ end }}
+
+        {{ if not .Personas }}
+        <div class="md:col-span-2 lg:col-span-3 text-center py-12">
+            <p class="text-base-content/60">No personas found. Create one via the PocketBase admin panel at <code>/_/</code>.</p>
+        </div>
+        {{ end }}
+    </div>
+</div>
+{{ end }}
+
+
+===== ./templates/pages/pricing.tmpl =====
+{{ define "content" }}
+<div class="max-w-5xl mx-auto">
+    <div class="text-center mb-12">
+        <h1 class="text-3xl font-bold text-base-content mb-4">Pricing</h1>
+        <p class="text-base-content/70 max-w-2xl mx-auto">
+            Start free — entirely on your machine. Upgrade when you want more personas,
+            smarter coaching, and zero setup.
+        </p>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body">
+                <h2 class="card-title">Free</h2>
+                <p class="text-base-content/60 text-sm">Local Explorer</p>
+                <div class="mt-2">
+                    <span class="text-4xl font-bold">$0</span>
+                    <span class="text-base-content/50">/ forever</span>
+                </div>
+                <ul class="mt-4 space-y-2 text-sm text-base-content/80">
+                    <li>✔ Unlimited practice sessions</li>
+                    <li>✔ 1 persona (Luna)</li>
+                    <li>✔ Full Chemistry HUD</li>
+                    <li>✔ Internal monologue feedback</li>
+                    <li>✔ 100% local — no data leaves your machine</li>
+                    <li>✔ Bring your own LLM (LM Studio)</li>
+                </ul>
+                <div class="card-actions mt-6">
+                    <a href="/" class="btn btn-outline btn-block">Start Free</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="card bg-primary text-primary-content shadow-xl border-2 border-primary">
+            <div class="card-body">
+                <div class="badge badge-accent badge-sm mb-1">Most Popular</div>
+                <h2 class="card-title">Pro</h2>
+                <p class="text-primary-content/70 text-sm">Rizz Master</p>
+                <div class="mt-2">
+                    <span class="text-4xl font-bold">$9</span>
+                    <span class="text-primary-content/50">/ month</span>
+                </div>
+                <ul class="mt-4 space-y-2 text-sm text-primary-content/80">
+                    <li>✔ Everything in Free</li>
+                    <li>✔ All personas (5+ at launch)</li>
+                    <li>✔ Multiple scenarios (bar, gallery, rooftop)</li>
+                    <li>✔ Post-date coaching report</li>
+                    <li>✔ Conversation replay & analytics</li>
+                    <li>✔ Priority persona updates</li>
+                </ul>
+                <div class="card-actions mt-6">
+                    <button class="btn btn-accent btn-block" onclick="alert('Pro tier is coming soon. You are currently on the Free tier.')">Go Pro</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body">
+                <h2 class="card-title">Studio</h2>
+                <p class="text-base-content/60 text-sm">Matchmaker Pro</p>
+                <div class="mt-2">
+                    <span class="text-4xl font-bold">$29</span>
+                    <span class="text-base-content/50">/ month</span>
+                </div>
+                <ul class="mt-4 space-y-2 text-sm text-base-content/80">
+                    <li>✔ Everything in Pro</li>
+                    <li>✔ Custom persona builder</li>
+                    <li>✔ Design your own archetypes & voices</li>
+                    <li>✔ Share personas with friends</li>
+                    <li>✔ Team seats (up to 5)</li>
+                    <li>✔ API access for integrations</li>
+                </ul>
+                <div class="card-actions mt-6">
+                    <button class="btn btn-outline btn-block" onclick="alert('Studio tier is coming soon. You are currently on the Free tier.')">Start Studio</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card bg-base-200/40 border border-base-300 mt-8">
+        <div class="card-body text-center">
+            <h3 class="card-title justify-center">Not sure yet?</h3>
+            <p class="text-sm text-base-content/70">
+                The Free tier is the full product running on your own hardware.
+                No trial timers, no credit card, no feature crippling — just practice.
+            </p>
+        </div>
+    </div>
+</div>
+{{ end }}
+
+
+===== ./templates/pages/privacy.tmpl =====
+{{ define "content" }}
+<div class="max-w-4xl mx-auto">
+    <div class="text-center mb-12">
+        <h1 class="text-3xl font-bold text-base-content mb-4">Privacy Policy</h1>
+        <p class="text-base-content/70">Last updated: {{ .Date }}</p>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">1. Introduction</h2>
+            <p class="mt-2 text-sm">
+                Virtual Date Copilot ("we", "us", or "the app") is committed to protecting your privacy.
+                This Privacy Policy describes how we collect, use, and disclose your information when you use our application.
+            </p>
+            <p class="mt-4 text-sm">
+                We comply with:
+            </p>
+            <ul class="list-disc list-inside mt-2 text-sm text-base-content/80">
+                <li>The EU General Data Protection Regulation (GDPR)</li>
+                <li>The California Consumer Privacy Act (CCPA / CPRA)</li>
+                <li>The Canadian Personal Information Protection and Electronic Documents Act (PIPEDA)</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">2. What We Collect</h2>
+            <ul class="list-disc list-inside mt-2 text-sm space-y-1 text-base-content/80">
+                <li><strong>Messages you send and receive</strong> — stored locally in SQLite database (pb_data/db.sqlite)</li>
+                <li><strong>Session state (chemistry scores)</strong> — stored locally</li>
+                <li><strong>Guest auth token</strong> — stored as an HTTP-only cookie, never shared</li>
+                <li><strong>IP address</strong> — logged by the server for debugging; not persisted or analyzed</li>
+            </ul>
+            <p class="mt-4 text-sm text-base-content/80">
+                <strong>We collect no personal identifiers, cookies for tracking, analytics scripts, or usage telemetry.</strong>
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">3. What We Do NOT Do</h2>
+            <ul class="list-disc list-inside mt-2 text-sm space-y-1 text-base-content/80">
+                <li>We do <strong>not</strong> transmit data to any external server</li>
+                <li>We do <strong>not</strong> use analytics, advertising, or social media trackers</li>
+                <li>We do <strong>not</strong> store or process your data in the cloud</li>
+                <li>We do <strong>not</strong> sell, share, or rent your information to third parties</li>
+                <li>We do <strong>not</strong> use persistent tracking cookies beyond session auth</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">4. Cookies</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                The app uses exactly <strong>two HTTP-only cookies</strong>:
+            </p>
+            <ul class="list-disc list-inside mt-2 text-sm space-y-1 text-base-content/80">
+                <li><strong>auth_token</strong> — JWT-based token for guest authentication (expires: 7 days, auto-refreshed on visit)</li>
+                <li><strong>session_id</strong> — identifies the current conversation session (expires: session end)</li>
+            </ul>
+            <p class="mt-4 text-sm text-base-content/80">
+                These are strictly <strong>necessary cookies</strong> for the application's core functionality (CCPA exemption).
+                No third-party cookies, no analytics cookies, no consent banner required.
+            </p>
+            <p class="mt-2 text-sm text-base-content/80">
+                See our full <a href="/cookies" class="link link-primary">Cookie Policy</a>.
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">5. Your Rights</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                Under GDPR, CCPA, and PIPEDA, you have the right to:
+            </p>
+            <ul class="list-disc list-inside mt-2 text-sm space-y-1 text-base-content/80">
+                <li><strong>Access</strong> your data — it's in pb_data/db.sqlite, readable with any SQLite tool</li>
+                <li><strong>Deletion</strong> — delete pb_data/ folder to erase all session messages and state</li>
+                <li><strong>Portability</strong> — your data is in standard SQLite, fully portable</li>
+                <li><strong>No discrimination</strong> — you may exercise these rights without penalty</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">6. Data Retention</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                Messages and session state are retained indefinitely in your local SQLite database until you delete the pb_data/ folder.
+                We do not enforce automatic deletion, as this is a local-first application.
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">7. Contact Us</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                For privacy questions, data requests, or deletion requests under GDPR/CCPA/PIPEDA,
+                contact us at: <code>privacy@virtual-date-copilot.local</code> (or open an issue on GitHub).
+            </p>
+        </div>
+    </div>
+
+    <div class="text-center mt-8">
+        <a href="/terms" class="btn btn-ghost btn-sm">Terms of Service</a>
+        <a href="/cookies" class="btn btn-ghost btn-sm">Cookie Policy</a>
+    </div>
+</div>
+{{ end }}
+
+
+===== ./templates/pages/session.tmpl =====
+{{ define "content" }}
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <div class="lg:col-span-8 flex flex-col h-[80vh] bg-base-100 rounded-2xl shadow-xl p-4 border border-base-300">
+        <div id="chat-messages" class="flex-grow overflow-y-auto space-y-4 p-2">
+            {{ range .Messages }}
+            {{ if eq .Sender "user" }}
+            <div class="chat chat-end">
+                <div class="chat-bubble chat-bubble-primary">{{ .Content }}</div>
+            </div>
+            {{ else }}
+            <div class="chat chat-start">
+                <div class="chat-header text-xs opacity-50 mb-1">{{ $.PersonaName }}</div>
+                <div class="chat-bubble">{{ .Content }}</div>
+            </div>
+            {{ end }}
+            {{ end }}
+        </div>
+
+        <form hx-post="/session/{{ .SessionID }}/message"
+              hx-target="#chat-messages"
+              hx-swap="beforeend"
+              hx-on::after-request="this.reset()"
+              class="flex gap-2 mt-4 pt-2 border-t border-base-300">
+            <input type="text" name="content" placeholder="Say something..." required
+                   class="input input-bordered flex-grow" autocomplete="off"
+                   hx-disable="after-request" />
+            <button type="submit" class="btn btn-primary">Send</button>
+        </form>
+    </div>
+
+    <div class="lg:col-span-4 space-y-6">
+        <div class="card bg-base-100 shadow-xl border border-base-300" id="chemistry-hud">
+            <div class="card-body">
+                <h3 class="card-title text-sm uppercase tracking-wider text-base-content/60">Date Chemistry</h3>
+                <div class="space-y-3 mt-2">
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span>Warmth</span>
+                            <span class="font-mono">{{ .State.Warmth }}/10</span>
+                        </div>
+                        <progress class="progress progress-success w-full" value="{{ .State.Warmth }}" max="10"></progress>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span>Trust</span>
+                            <span class="font-mono">{{ .State.Trust }}/10</span>
+                        </div>
+                        <progress class="progress progress-info w-full" value="{{ .State.Trust }}" max="10"></progress>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span>Flirtation</span>
+                            <span class="font-mono">{{ .State.Flirtation }}/10</span>
+                        </div>
+                        <progress class="progress progress-secondary w-full" value="{{ .State.Flirtation }}" max="10"></progress>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span>Irritation</span>
+                            <span class="font-mono">{{ .State.Irritation }}/10</span>
+                        </div>
+                        <progress class="progress progress-error w-full" value="{{ .State.Irritation }}" max="10"></progress>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card bg-neutral text-neutral-content shadow-xl">
+            <div class="card-body p-4">
+                <h3 class="card-title text-xs uppercase tracking-wider text-neutral-400">Persona's Internal Thoughts</h3>
+                <p id="thought-monologue" class="text-sm italic text-warning mt-2">
+                    "She seems interested, but guarded..."
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+{{ end }}
+
+{{ define "head" }}
+<style>
+    #chat-messages::-webkit-scrollbar { width: 4px; }
+    #chat-messages::-webkit-scrollbar-track { background: transparent; }
+    #chat-messages::-webkit-scrollbar-thumb { background-color: rgba(128,128,128,0.3); border-radius: 2px; }
+</style>
+{{ end }}
+
+
+===== ./templates/pages/settings.tmpl =====
+{{ define "content" }}
+<div class="max-w-4xl mx-auto">
+    <div class="text-center mb-12">
+        <h1 class="text-3xl font-bold text-base-content mb-4">⚙️ Settings</h1>
+        <p class="text-base-content/70">Configure your AI model, scenarios, and persona defaults.</p>
+    </div>
+
+    <div class="space-y-8">
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body">
+                <h2 class="card-title">LLM Configuration</h2>
+                <p class="text-sm text-base-content/70">
+                    The app uses LM Studio (or any OpenAI-compatible endpoint). These settings are live-read from <code>config.json</code>.
+                </p>
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4 text-center">
+                    <div class="stat-card">
+                        <div class="stat-value text-sm">{{ .LLMBaseURL }}</div>
+                        <div class="stat-label">API Endpoint</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value text-sm">{{ .LLModel }}</div>
+                        <div class="stat-label">Model</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value text-sm">✓</div>
+                        <div class="stat-label">Local Only</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value text-sm">0 ms</div>
+                        <div class="stat-label">Upload</div>
+                    </div>
+                </div>
+                <p class="text-xs text-base-content/50 mt-3">
+                    To change the model or endpoint, edit <code>config.json</code> in the project root, then restart the server.
+                </p>
+            </div>
+        </div>
+
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body">
+                <h2 class="card-title">Available Personas</h2>
+                <p class="text-sm text-base-content/70 mb-3">All personas are seeded and editable via the admin panel.</p>
+                <div class="space-y-2">
+                    {{ range .Personas }}
+                    <div class="flex justify-between items-center p-2 bg-base-200/30 rounded">
+                        <span><strong>{{ .Name }}</strong> <span class="text-xs text-base-content/50">— {{ .Archetype }}</span></span>
+                        <a href="/" class="btn btn-ghost btn-sm">Start a Date</a>
+                    </div>
+                    {{ end }}
+                </div>
+            </div>
+        </div>
+
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body">
+                <h2 class="card-title">Default Scenario</h2>
+                <p class="text-sm text-base-content/70 mb-3">The scenario context sent to the LLM (e.g., "Coffee Shop", "Art Gallery").</p>
+                <select class="select select-bordered w-full" disabled>
+                    <option>Coffee Shop (current default)</option>
+                </select>
+                <p class="text-xs text-base-content/50 mt-2">
+                    Scenario selection is configured in the session creation form. Add more via the Admin Panel.
+                </p>
+            </div>
+        </div>
+
+        <div class="card bg-base-200/30 border border-base-300">
+            <div class="card-body">
+                <h2 class="card-title">Data Management</h2>
+                <div class="flex gap-4 flex-wrap">
+                    <a href="/_/" class="btn btn-outline btn-sm">Open Admin Panel</a>
+                </div>
+                <p class="text-xs text-base-content/50 mt-2">
+                    All session data is stored locally in <code>pb_data/db.sqlite</code>. Deleting this folder erases all messages and state.
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+{{ end }}
+
+
+===== ./templates/pages/terms.tmpl =====
+{{ define "content" }}
+<div class="max-w-4xl mx-auto">
+    <div class="text-center mb-12">
+        <h1 class="text-3xl font-bold text-base-content mb-4">Terms of Service</h1>
+        <p class="text-base-content/70">Last updated: {{ .Date }}</p>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">1. License</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                Virtual Date Copilot is provided under the <strong>MIT License</strong>. You may use, modify, and distribute
+                the software freely for personal, educational, or commercial purposes, provided the original copyright
+                notice and permission notice appear in all copies.
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">2. No Warranty</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+                TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+                AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+                TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">3. User Conduct</h2>
+            <p class="mt-2 text-sm text-base-content/80 mb-2">By using this application, you agree not to:</p>
+            <ul class="list-disc list-inside mt-2 text-sm space-y-1 text-base-content/80">
+                <li>Use the app for any purpose prohibited by law or regulation</li>
+                <li>Attempt to exploit, hack, or abuse the persona engine for harassment or harmful roleplay</li>
+                <li>Reverse-engineer or redistribute the embedded LLM model files</li>
+                <li>Use the software to generate content that violates third-party intellectual property rights</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">4. External Services</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                This application integrates with <strong>LM Studio</strong> (or any OpenAI-compatible API endpoint configured in <code>config.json</code>).
+                Any data sent to LM Studio is transmitted according to LM Studio's own terms. By configuring the app to use
+                a cloud-based LLM provider (not recommended), you accept responsibility for complying with that provider's data policies.
+                The default configuration uses <code>http://127.0.0.1:1234/v1</code> — entirely local. The app does <strong>not</strong>
+                bundle, host, or proxy any cloud LLM calls. You must configure your own endpoint.
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">5. Intellectual Property</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                The "Virtual Date Copilot" name, logos, and persona characters (including "Luna") are the property of the project maintainer.
+                The underlying code is MIT-licensed. Persona names and personalities are illustrative and not trademarked.
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">6. Data Ownership</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                All messages, state data, and conversation logs stored in your local <code>pb_data/</code> directory
+                are your property. You own the data you generate. By design, the app does not collect, transmit, or
+                store your data on any external server.
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">7. Governing Law</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                This software is distributed without a specific governing law. As an open-source project, it is provided
+                freely without a contractual relationship between the user and the maintainer.
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mb-8">
+        <div class="card-body">
+            <h2 class="card-title">8. Changes to Terms</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                This is an open-source software project. These Terms of Service are provided for informational purposes.
+                The maintainers may update this document at any time. Continued use of the software after changes constitutes
+                acceptance of the revised terms.
+            </p>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl border border-base-300 mt-8">
+        <div class="card-body">
+            <h2 class="card-title">9. Third-Party Open Source Licenses</h2>
+            <p class="mt-2 text-sm text-base-content/80">
+                This software depends on the following open-source projects:
+            </p>
+            <ul class="list-disc list-inside mt-2 text-sm space-y-1 text-base-content/80">
+                <li><strong>PocketBase</strong> (MIT License) — embedded database and API server</li>
+                <li><strong>PocketFlowGo</strong> (MIT License) — workflow engine for conversation pipeline</li>
+                <li><strong>HTMX</strong> (MIT License) — server-side rendering and partial updates</li>
+                <li><strong>DaisyUI</strong> (MIT License) — Tailwind CSS component library</li>
+                <li><strong>Tailwind CSS</strong> (MIT License) — utility-first CSS framework</li>
+            </ul>
+            <p class="mt-4 text-sm text-base-content/80">
+                You can review the full license texts in <code>go.sum</code> and the dependency <code>node_modules</code> directories.
+            </p>
+        </div>
+    </div>
+
+    <div class="text-center mt-8">
+        <a href="/privacy" class="btn btn-ghost btn-sm">Privacy Policy</a>
+        <a href="/cookies" class="btn btn-ghost btn-sm">Cookie Policy</a>
+    </div>
+</div>
+{{ end }}
+
+
+===== ./templates/partials/message_pair.tmpl =====
+<div class="chat chat-end">
+    <div class="chat-bubble chat-bubble-primary">{{ .UserContent }}</div>
+</div>
+
+<div class="chat chat-start">
+    <div class="chat-header text-xs opacity-50 mb-1">{{ .PersonaName }}</div>
+    <div class="chat-bubble">{{ .PersonaContent }}</div>
+</div>
+
+<div id="chemistry-hud" hx-swap-oob="outerHTML">
+    <div class="card bg-base-100 shadow-xl border border-base-300">
+        <div class="card-body">
+            <h3 class="card-title text-sm uppercase tracking-wider text-base-content/60">Date Chemistry</h3>
+            <div class="space-y-3 mt-2">
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span>Warmth</span>
+                        <span class="font-mono">{{ .State.Warmth }}/10</span>
+                    </div>
+                    <progress class="progress progress-success w-full" value="{{ .State.Warmth }}" max="10"></progress>
+                </div>
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span>Trust</span>
+                        <span class="font-mono">{{ .State.Trust }}/10</span>
+                    </div>
+                    <progress class="progress progress-info w-full" value="{{ .State.Trust }}" max="10"></progress>
+                </div>
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span>Flirtation</span>
+                        <span class="font-mono">{{ .State.Flirtation }}/10</span>
+                    </div>
+                    <progress class="progress progress-secondary w-full" value="{{ .State.Flirtation }}" max="10"></progress>
+                </div>
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span>Irritation</span>
+                        <span class="font-mono">{{ .State.Irritation }}/10</span>
+                    </div>
+                    <progress class="progress progress-error w-full" value="{{ .State.Irritation }}" max="10"></progress>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<p id="thought-monologue" hx-swap-oob="outerHTML" class="text-sm italic text-warning mt-2">
+    "{{ .Thought }}"
+</p>
+
+

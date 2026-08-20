@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Virtual Date Copilot — Product Deck</title>
+    <link rel="stylesheet" href="./lib/dist/reveal.css" />
+    <link rel="stylesheet" href="./lib/dist/theme/black.css" id="theme" />
+    <link rel="stylesheet" href="./assets/custom.css" />
+    <style>
+        .demo-iframe {
+            width: 100%;
+            height: 500px;
+            border: 2px solid #444;
+            border-radius: 8px;
+            background: #1e1e1e;
+        }
+        .stat-card {
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 12px;
+            padding: 2rem;
+            text-align: center;
+        }
+        .stat-value {
+            font-size: 3rem;
+            font-weight: 700;
+            color: #f0ab00;
+        }
+        .stat-label {
+            font-size: 1rem;
+            color: #aaa;
+            margin-top: 0.5rem;
+        }
+        .tech-badge {
+            display: inline-block;
+            background: #333;
+            color: #fff;
+            padding: 0.25rem 0.75rem;
+            border-radius: 999px;
+            font-size: 0.85rem;
+            margin: 0.15rem;
+        }
+        .pipeline-step {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.5rem 1rem;
+            background: rgba(255,255,255,0.05);
+            border-radius: 8px;
+            margin: 0.25rem;
+        }
+        .pipeline-arrow {
+            color: #f0ab00;
+            font-weight: bold;
+        }
+        .persona-card {
+            background: rgba(255,255,255,0.05);
+            border-left: 4px solid #f0ab00;
+            padding: 1rem;
+            border-radius: 0 8px 8px 0;
+            margin: 0.5rem 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="reveal">
+        <div class="slides">
+
+            <!-- Title Slide -->
+            <section data-auto-animate>
+                <h1 style="font-size: 3rem;">🥂 Virtual Date Copilot</h1>
+                <p style="font-size: 1.5rem; color: #aaa;">AI-Powered Conversational Dating Simulation</p>
+                <p style="margin-top: 2rem; color: #f0ab00;">V1 Live Demo</p>
+                <p style="font-size: 0.8rem; color: #888;">Built with PocketBase, PocketFlowGo, HTMX & DaisyUI</p>
+            </section>
+
+            <!-- The Problem -->
+            <section>
+                <h2>The Problem</h2>
+                <ul>
+                    <li style="font-size: 1.3rem;">Dating is hard — especially practicing conversation.</li>
+                    <li>Real feedback is slow, expensive, and high-stakes.</li>
+                    <li>No safe way to practice chemistry, banter, or recovery from awkward moments.</li>
+                </ul>
+                <div style="margin-top: 1.5rem; text-align: center;">
+                    <img src="./assets/therapist.jpg" alt="Therapist" style="width: 100px; opacity: 0.3;" onerror="this.style.display='none'">
+                    <div style="color: #f0ab00; font-size: 1.1rem;">$200+/session → or just... practice with an AI</div>
+                </div>
+            </section>
+
+            <!-- The Solution -->
+            <section data-auto-animate>
+                <h2 style="color: #f0ab00;">The Solution: Virtual Date Copilot</h2>
+                <p>An AI-powered co-pilot that simulates realistic dating scenarios in your browser.</p>
+                <div style="margin-top: 1.5rem;">
+                    <div class="persona-card">
+                        <h3 style="margin: 0;">🎭 Luna — Playfully Skeptical</h3>
+                        <p style="margin: 0.5rem 0 0; font-size: 0.9rem;">"You're staring at the menu like it holds the secrets of the universe. Just pick something and stop making it weird."</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- How It Works -->
+            <section>
+                <h2>Real-Time Chemistry Engine</h2>
+                <div style="margin-top: 1.5rem;">
+                    <div class="pipeline-step">1. User sends message</div>
+                    <span class="pipeline-arrow">→</span>
+                    <div class="pipeline-step">2. Chemistry Judge evaluates tone</div>
+                    <span class="pipeline-arrow">→</span>
+                    <div class="pipeline-step">3. State Mutator updates 0–10 scores</div>
+                    <span class="pipeline-arrow">→</span>
+                    <div class="pipeline-step">4. LLM generates persona response</div>
+                    <span class="pipeline-arrow">→</span>
+                    <div class="pipeline-step">5. Persist & render HTMX partial</div>
+                </div>
+                <p style="margin-top: 2rem; font-size: 0.9rem; color: #aaa;">Powered by <span class="tech-badge">PocketFlowGo</span> · <span class="tech-badge">PocketBase</span> · <span class="tech-badge">LM Studio</span></p>
+            </section>
+
+            <!-- Live Demo -->
+            <section>
+                <h2>Live Demo</h2>
+                <p>Watch a real conversation unfold. The Chemistry HUD updates in real time.</p>
+                <iframe class="demo-iframe" allow="camera *; microphone *; autoplay; encrypted-media;" id="demo-frame" src="http://127.0.0.1:8090/"></iframe>
+                <p style="font-size: 0.8rem; color: #aaa; margin-top: 0.5rem;">(Start the app with <code>go run cmd/server serve</code> on port 8090 first)</p>
+            </section>
+
+            <!-- Demo Step-by-Step -->
+            <section>
+                <h3>Step-by-step demo guide</h3>
+                <ul style="font-size: 1.1rem;">
+                    <li>1. Persona selection — pick "Luna"</li>
+                    <li>2. Send your first message like "Hey there, how are you doing tonight?"</li>
+                    <li>3. Watch Luna's response + HUD update</li>
+                    <li>4. Try something provocative to see Irritation spike</li>
+                    <li>5. Send something warm to see Warmth/Flirtation rise</li>
+                </ul>
+            </section>
+
+            <!-- Traction -->
+            <section>
+                <h2>Early Traction Indicators</h2>
+                <div style="display: flex; justify-content: space-around; flex-wrap: wrap; margin-top: 2rem;">
+                    <div class="stat-card">
+                        <div class="stat-value">0.85</div>
+                        <div class="stat-label">Avg. response latency (seconds)<br/>on local LM Studio</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">5.5"</div>
+                        <div class="stat-label">Avg. response length (words)<br/>with personality</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">4</div>
+                        <div class="stat-label">Chemistry dimensions tracked<br/>per turn</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Market Opportunity -->
+            <section>
+                <h2>Market Opportunity</h2>
+                <div style="margin-top: 1rem; font-size: 1.1rem;">
+                    <p><strong>Online Dating Economy (2024):</strong></p>
+                    <p style="font-size: 1.5rem; color: #f0ab00;">$6.4B TAM</p>
+                    <p><strong>Dating Advice / Coaching:</strong> $2.8B sub-segment</p>
+                    <p><strong>AI Companion Apps:</strong> >300M users globally, $2.2B revenue</p>
+                    <p style="font-size: 1.2rem; margin-top: 1rem; color: #f0ab00;">Skill-based dating apps are the next frontier</p>
+                </div>
+            </section>
+
+            <!-- Tech Deep-Dive (Tech Team) -->
+            <section>
+                <h2>🛠️ Tech Deep-Dive</h2>
+                <div style="margin-top: 1rem;">
+                    <p><strong>Architecture:</strong> Single Go binary, embedded SQLite (PocketBase)</p>
+                    <ul style="margin-top: 0.5rem;">
+                        <li><span class="tech-badge">Go 1.25</span> Backend engine</li>
+                        <li><span class="tech-badge">PocketBase v0.39</span> Embedded DB + Auth</li>
+                        <li><span class="tech-badge">PocketFlowGo</span> 4-node workflow engine</li>
+                        <li><span class="tech-badge">HTMX</span> Server-side rendering</li>
+                        <li><span class="tech-badge">DaisyUI 5</span> + Tailwind CSS 4</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- Architecture Diagram -->
+            <section>
+                <h3>System Architecture</h3>
+                <pre style="font-size: 0.7rem; line-height: 1.3; background: #111; padding: 1rem; border-radius: 8px; overflow-x: auto;">
+┌─────────────────────────────────────────────────────────────────┐
+│  Browser / HTMX                                                 │
+│  ┌─────────┐    hx-post    ┌──────────────────┐                 │
+│  │ Chat UI │ ────────────→ │ /message endpoint│                 │
+│  └─────────┘               └────────┬─────────┘                 │
+│                                      │                          │
+│                                      ▼                          │
+└──────────────────────────────────────┬─────────────────────────┘
+                                       │
+┌──────────────────────────────────────▼─────────────────────────┐
+│  Go / PocketBase Server                                        │
+│  ┌──────────────┐       ┌──────────────┐    ┌──────────────┐   │
+│  │   Handlers   │ ───→ │  PocketFlow  │ ──→ │  LLM Engine  │   │
+│  └──────┬───────┘       └──────┬───────┘    └──────┬───────┘   │
+│         │                      │                    │          │
+│         ▼                      ▼                    ▼          │
+│  ┌──────────────┐    ┌──────────────┐    ┌──────────────┐     │
+│  │  SQLite DB   │ ◄── │ State Scores │ ◄── │ LM Studio    │     │
+│  └──────────────┘    └──────────────┘    └──────────────┘     │
+└─────────────────────────────────────────────────────────────────┘
+                </pre>
+            </section>
+
+            <!-- PocketFlow Pipeline -->
+            <section>
+                <h3>PocketFlowGo — 4-Node Pipeline</h3>
+                <pre style="font-size: 0.75rem; background: #111; padding: 1rem; border-radius: 8px; overflow-x: auto;"><code>
+// Node 1: Chemistry Judge
+judgeNode.On("error").Then(errorNode)
+judgeNode.Then(stateMutatorNode)
+
+// Node 2: State Mutator
+stateMutatorNode.Then(llmGeneratorNode)
+
+// Node 3: LLM Generator
+llmGeneratorNode.Then(persistNode)
+
+// Node 4: Persist & Partial
+persistNode ──→ {
+  • Save messages to DB
+  • Return HTMX swap fragment
+  • OOB update Chemistry HUD + Thought bubble
+}</code></pre>
+                <p style="font-size: 0.85rem; color: #aaa; margin-top: 1rem;">State transitions are driven entirely by string actions returned from each node's <code>Post()</code> function.</p>
+            </section>
+
+            <!-- Competitive Advantage -->
+            <section>
+                <h2>Why We Win</h2>
+                <div style="margin-top: 1rem;">
+                    <div class="persona-card">
+                        <h3 style="margin: 0; color: #f0ab00;">🧠 Persona-specific baselines</h3>
+                        <p style="margin: 0.3rem 0; font-size: 0.9rem;">Each archetype starts with distinct personality-driven state scores — no two dates feel the same.</p>
+                    </div>
+                    <div class="persona-card">
+                        <h3 style="margin: 0; color: #f0ab00;">🎮 Real-time chemistry feedback</h3>
+                        <p style="margin: 0.3rem 0; font-size: 0.9rem;">0–10 scales for Warmth, Trust, Flirtation, Irritation — live HUD updates on every turn.</p>
+                    </div>
+                    <div class="persona-card">
+                        <h3 style="margin: 0; color: #f0ab00;">⚡ Local-first + privacy</h3>
+                        <p style="margin: 0.3rem 0; font-size: 0.9rem;">Runs entirely on localhost with LM Studio — no cloud, no data harvesting.</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Roadmap -->
+            <section>
+                <h2>Roadmap</h2>
+                <div style="margin-top: 1rem;">
+                    <div style="margin: 1rem 0; padding: 0.5rem; border-left: 3px solid #f0ab00;">
+                        <strong>V1 (Current)</strong> — Single persona, basic chat, chemistry HUD
+                    </div>
+                    <div style="margin: 1rem 0; padding: 0.5rem; border-left: 3px solid #555;">
+                        <strong>V2</strong> — Multiple personas, scenario selection, conversation history
+                    </div>
+                    <div style="margin: 1rem 0; padding: 0.5rem; border-left: 3px solid #555;">
+                        <strong>V3</strong> — Multiplayer mode, persona creation UI, API integrations
+                    </div>
+                    <div style="margin: 1rem 0; padding: 0.5rem; border-left: 3px solid #555;">
+                        <strong>V4</strong> — Mobile app, social sharing, community personas
+                    </div>
+                </div>
+            </section>
+
+            <!-- Team -->
+            <section>
+                <h2>Team</h2>
+                <div style="margin-top: 1rem; font-size: 1.1rem;">
+                    <p>A solo founder (full-stack Go + Prompt Engineer) building the MVP with a focus on:</p>
+                    <ul style="margin-top: 1rem; font-size: 1.1rem;">
+                        <li>Fast iteration via PocketFlow workflow engine</li>
+                        <li>Privacy-first — runs locally</li>
+                        <li>Persona authenticity over quantity</li>
+                    </ul>
+                </div>
+                <p style="margin-top: 2rem; font-size: 0.9rem; color: #aaa;">Built with ❤️ in Go</p>
+            </section>
+
+            <!-- Contact / Questions -->
+            <section style="text-align: center;">
+                <h2>Questions</h2>
+                <p style="margin-top: 2rem; font-size: 1.5rem; color: #f0ab00;">🚀</p>
+                <p style="margin-top: 1rem; font-size: 1.2rem;">Let's build the future of dating practice, together.</p>
+            </section>
+
+        </div>
+    </div>
+
+<script src="./lib/dist/reveal.js"></script>
+    <script>
+        Reveal.initialize({
+            hash: true,
+            slideNumber: true,
+            plugins: [],
+            highlight: {
+                plugin: window.hljs
+            }
+        });
+    </script>
+</body>
+</html>

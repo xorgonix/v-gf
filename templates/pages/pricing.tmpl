@@ -1,0 +1,90 @@
+{{ define "content" }}
+<div class="max-w-5xl mx-auto">
+    <div class="text-center mb-12">
+        <h1 class="text-3xl font-bold text-base-content mb-4">Pricing</h1>
+        <p class="text-base-content/70 max-w-2xl mx-auto">
+            Start free — entirely on your machine. Upgrade when you want more personas,
+            smarter coaching, and zero setup.
+        </p>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body">
+                <h2 class="card-title">Free</h2>
+                <p class="text-base-content/60 text-sm">Local Explorer</p>
+                <div class="mt-2">
+                    <span class="text-4xl font-bold">$0</span>
+                    <span class="text-base-content/50">/ forever</span>
+                </div>
+                <ul class="mt-4 space-y-2 text-sm text-base-content/80">
+                    <li>✔ Unlimited practice sessions</li>
+                    <li>✔ 1 persona (Luna)</li>
+                    <li>✔ Full Chemistry HUD</li>
+                    <li>✔ Internal monologue feedback</li>
+                    <li>✔ 100% local — no data leaves your machine</li>
+                    <li>✔ Bring your own LLM (LM Studio)</li>
+                </ul>
+                <div class="card-actions mt-6">
+                    <a href="/" class="btn btn-outline btn-block">Start Free</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="card bg-primary text-primary-content shadow-xl border-2 border-primary">
+            <div class="card-body">
+                <div class="badge badge-accent badge-sm mb-1">Most Popular</div>
+                <h2 class="card-title">Pro</h2>
+                <p class="text-primary-content/70 text-sm">Rizz Master</p>
+                <div class="mt-2">
+                    <span class="text-4xl font-bold">$9</span>
+                    <span class="text-primary-content/50">/ month</span>
+                </div>
+                <ul class="mt-4 space-y-2 text-sm text-primary-content/80">
+                    <li>✔ Everything in Free</li>
+                    <li>✔ All personas (5+ at launch)</li>
+                    <li>✔ Multiple scenarios (bar, gallery, rooftop)</li>
+                    <li>✔ Post-date coaching report</li>
+                    <li>✔ Conversation replay & analytics</li>
+                    <li>✔ Priority persona updates</li>
+                </ul>
+                <div class="card-actions mt-6">
+                    <button class="btn btn-accent btn-block" onclick="alert('Pro tier is coming soon. You are currently on the Free tier.')">Go Pro</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body">
+                <h2 class="card-title">Studio</h2>
+                <p class="text-base-content/60 text-sm">Matchmaker Pro</p>
+                <div class="mt-2">
+                    <span class="text-4xl font-bold">$29</span>
+                    <span class="text-base-content/50">/ month</span>
+                </div>
+                <ul class="mt-4 space-y-2 text-sm text-base-content/80">
+                    <li>✔ Everything in Pro</li>
+                    <li>✔ Custom persona builder</li>
+                    <li>✔ Design your own archetypes & voices</li>
+                    <li>✔ Share personas with friends</li>
+                    <li>✔ Team seats (up to 5)</li>
+                    <li>✔ API access for integrations</li>
+                </ul>
+                <div class="card-actions mt-6">
+                    <button class="btn btn-outline btn-block" onclick="alert('Studio tier is coming soon. You are currently on the Free tier.')">Start Studio</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card bg-base-200/40 border border-base-300 mt-8">
+        <div class="card-body text-center">
+            <h3 class="card-title justify-center">Not sure yet?</h3>
+            <p class="text-sm text-base-content/70">
+                The Free tier is the full product running on your own hardware.
+                No trial timers, no credit card, no feature crippling — just practice.
+            </p>
+        </div>
+    </div>
+</div>
+{{ end }}

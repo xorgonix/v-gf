@@ -1,0 +1,93 @@
+{{ define "content" }}
+<div class="max-w-4xl mx-auto">
+    <div class="text-center mb-12">
+        <h1 class="text-3xl font-bold text-base-content mb-4">Features</h1>
+        <p class="text-base-content/70">How the magic happens — under the hood and in real time.</p>
+    </div>
+
+    <div class="space-y-12">
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body grid md:grid-cols-3 gap-6">
+                <div class="md:col-span-1 flex flex-col items-center justify-center text-center">
+                    <div class="text-4xl mb-2">🧠</div>
+                    <h3 class="font-bold">4-Node Pipeline</h3>
+                </div>
+                <div class="md:col-span-2">
+                    <p class="text-sm text-base-content/80 mb-2">Every message flows through a deterministic workflow built with <strong>PocketFlowGo</strong>:</p>
+                    <ol class="text-sm space-y-1 list-decimal list-inside text-base-content/70">
+                        <li><strong>Judge Node</strong> — The Chemistry Judge LLM evaluates your message's emotional subtext (warmth, flirtation, irritation risk).</li>
+                        <li><strong>State Mutator</strong> — Updates the persona's internal 0–10 scales in real time.</li>
+                        <li><strong>LLM Generator</strong> — Calls your local LLM (LM Studio) to produce the persona's response + internal monologue.</li>
+                        <li><strong>Persist Node</strong> — Saves messages + state to SQLite, returns an HTMX swap fragment to the browser.</li>
+                    </ol>
+                </div>
+            </div>
+        </div>
+
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body grid md:grid-cols-3 gap-6">
+                <div class="md:col-span-1 flex flex-col items-center justify-center text-center">
+                    <div class="text-4xl mb-2">🥂</div>
+                    <h3 class="font-bold">Chemistry HUD</h3>
+                </div>
+                <div class="md:col-span-2">
+                    <p class="text-sm text-base-content/80 mb-2">Four metrics update live after every exchange:</p>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                        <div>
+                            <div class="font-mono text-sm">Warmth</div>
+                            <progress class="progress progress-success w-full" value="5" max="10"></progress>
+                        </div>
+                        <div>
+                            <div class="font-mono text-sm">Trust</div>
+                            <progress class="progress progress-info w-full" value="4" max="10"></progress>
+                        </div>
+                        <div>
+                            <div class="font-mono text-sm">Flirtation</div>
+                            <progress class="progress progress-secondary w-full" value="7" max="10"></progress>
+                        </div>
+                        <div>
+                            <div class="font-mono text-sm">Irritation</div>
+                            <progress class="progress progress-error w-full" value="2" max="10"></progress>
+                        </div>
+                    </div>
+                    <p class="text-xs text-base-content/50 mt-2">At 7+, special mood modifiers kick in — the persona shifts tone, reveals secrets, or calls you out.</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body grid md:grid-cols-3 gap-6">
+                <div class="md:col-span-1 flex flex-col items-center justify-center text-center">
+                    <div class="text-4xl mb-2">🎭</div>
+                    <h3 class="font-bold">Persona Engine</h3>
+                </div>
+                <div class="md:col-span-2">
+                    <p class="text-sm text-base-content/80 mb-2">Each persona has a unique:</p>
+                    <ul class="text-sm space-y-1 list-disc list-inside text-base-content/70">
+                        <li><strong>Voice Directive</strong> — e.g., "sarcastic wit with a soft underbelly"</li>
+                        <li><strong>Style Rules</strong> — max 3 sentences, must reference sensory details</li>
+                        <li><strong>Baseline Scores</strong> — starting emotional state (not random)</li>
+                        <li><strong>Linguistic Profile</strong> — vocabulary, catchphrases, speech quirks</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <div class="card bg-base-100 shadow-xl border border-base-300">
+            <div class="card-body grid md:grid-cols-3 gap-6">
+                <div class="md:col-span-1 flex flex-col items-center justify-center text-center">
+                    <div class="text-4xl mb-2">🔒</div>
+                    <h3 class="font-bold">Privacy First</h3>
+                </div>
+                <div class="md:col-span-2">
+                    <p class="text-sm text-base-content/80">
+                        Everything runs <strong>entirely on your machine</strong>. No data leaves your computer.
+                        The LLM runs via LM Studio (local or self-hosted server).
+                        Messages are stored in encrypted SQLite on-disk — never in the cloud.
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{{ end }}
