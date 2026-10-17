@@ -1,11 +1,24 @@
 package handlers
 
 import (
+	"fmt"
+	"log"
 	"net/http"
+	"net/mail"
 	"strings"
 
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/mailer"
 )
+
+// isSecureRequest reports whether the request arrived over TLS (directly or
+// via a reverse proxy), so cookies can be marked Secure only when it matters.
+func isSecureRequest(e *core.RequestEvent) bool {
+	if e.Request.TLS != nil {
+		return true
+	}
+	return strings.EqualFold(e.Request.Header.Get("X-Forwarded-Proto"), "https")
+}
 
 func HandleLoginPage(e *core.RequestEvent) error {
 	if e.Auth != nil {
@@ -136,7 +149,7 @@ func setAuthCookie(e *core.RequestEvent, token string) {
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   false,
+		Secure:   isSecureRequest(e),
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   86400 * 7,
 	}
@@ -173,15 +186,58 @@ func HandleForgotPassword(e *core.RequestEvent) error {
 		return e.Redirect(http.StatusFound, "/forgot-password?error=Please+enter+your+email+address")
 	}
 
+	var fallbackLink string
 	authRecord, err := e.App.FindAuthRecordByEmail("users", email)
 	if err == nil && authRecord != nil {
-		resetToken, tokenErr := authRecord.NewPasswordResetToken()
-		if tokenErr == nil {
-			_ = resetToken
+		if resetToken, tokenErr := authRecord.NewPasswordResetToken(); tokenErr == nil {
+			link := resetURL(e, resetToken)
+			if mailErr := sendResetEmail(e, email, link); mailErr != nil {
+				// No SMTP configured (typical for local dev) — surface the
+				// link directly instead of pretending an email was sent.
+				log.Printf("[auth] reset email send failed for %s: %v", email, mailErr)
+				fallbackLink = link
+			}
+		} else {
+			log.Printf("[auth] failed to create reset token for %s: %v", email, tokenErr)
 		}
 	}
 
+	if fallbackLink != "" {
+		return renderPage(e, "templates/pages/forgot_password.tmpl", map[string]interface{}{
+			"Title":     "Forgot Password",
+			"Success":   "Email delivery is not configured, so here is your reset link directly:",
+			"ResetLink": fallbackLink,
+		})
+	}
+
 	return e.Redirect(http.StatusFound, "/forgot-password?success=If+an+account+with+that+email+exists,+a+reset+link+has+been+sent")
+}
+
+func resetURL(e *core.RequestEvent, token string) string {
+	scheme := "http"
+	if e.Request.TLS != nil {
+		scheme = "https"
+	}
+	return fmt.Sprintf("%s://%s/reset-password/%s", scheme, e.Request.Host, token)
+}
+
+func sendResetEmail(e *core.RequestEvent, to, link string) error {
+	settings := e.App.Settings()
+	msg := &mailer.Message{
+		From: mail.Address{
+			Name:    settings.Meta.SenderName,
+			Address: settings.Meta.SenderAddress,
+		},
+		To: []mail.Address{
+			{Address: to},
+		},
+		Subject: "Reset your Virtual Date Copilot password",
+		HTML: fmt.Sprintf(`<p>We received a request to reset your password.</p>
+<p><a href="%s">Click here to choose a new password</a></p>
+<p>If you didn't request this, you can safely ignore this email. The link expires shortly.</p>
+<p style="color:#888">Link: %s</p>`, link, link),
+	}
+	return e.App.NewMailClient().Send(msg)
 }
 
 func HandleResetPasswordPage(e *core.RequestEvent) error {

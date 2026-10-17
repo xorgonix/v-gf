@@ -42,11 +42,13 @@ func ensureUsersCollection(app core.App) error {
 		users.Fields.Add(&core.TextField{Name: "avatar_url", Required: false})
 	}
 
-	users.ListRule = ptr("")
-	users.ViewRule = ptr("")
-	users.CreateRule = ptr("")
-	users.UpdateRule = ptr("")
-	users.DeleteRule = ptr("")
+	users.ListRule = ptr("id = @request.auth.id")
+	users.ViewRule = ptr("id = @request.auth.id")
+	// nil rule = deny for regular users; superusers bypass rules entirely.
+	// Registration/password-reset happen server-side in the Go handlers.
+	users.CreateRule = nil
+	users.UpdateRule = ptr("id = @request.auth.id")
+	users.DeleteRule = nil
 
 	return app.Save(users)
 }
@@ -54,11 +56,13 @@ func ensureUsersCollection(app core.App) error {
 func ensurePersonasCollection(app core.App) error {
 	existing, _ := app.FindCollectionByNameOrId("personas")
 	if existing != nil {
-		existing.ListRule = nil
-		existing.ViewRule = nil
-		existing.CreateRule = ptr("")
-		existing.UpdateRule = ptr("")
-		existing.DeleteRule = ptr("")
+		existing.ListRule = ptr("")
+		existing.ViewRule = ptr("")
+		// Persona content is admin-managed: only superusers may create,
+		// update or delete (nil rule denies regular users; superusers bypass).
+		existing.CreateRule = nil
+		existing.UpdateRule = nil
+		existing.DeleteRule = nil
 		return app.Save(existing)
 	}
 
@@ -70,11 +74,11 @@ func ensurePersonasCollection(app core.App) error {
 	col.Fields.Add(&core.JSONField{Name: "config_json", Required: true})
 	col.Fields.Add(&core.AutodateField{Name: "created", OnCreate: true})
 
-	col.ListRule = nil
-	col.ViewRule = nil
-	col.CreateRule = ptr("")
-	col.UpdateRule = ptr("")
-	col.DeleteRule = ptr("")
+	col.ListRule = ptr("")
+	col.ViewRule = ptr("")
+	col.CreateRule = nil
+	col.UpdateRule = nil
+	col.DeleteRule = nil
 
 	return app.Save(col)
 }
@@ -84,7 +88,7 @@ func ensureSessionsCollection(app core.App) error {
 	if existing != nil {
 		existing.ListRule = ptr("user = @request.auth.id")
 		existing.ViewRule = ptr("user = @request.auth.id")
-		existing.CreateRule = ptr("id != '' && user = @request.auth.id")
+		existing.CreateRule = nil
 		existing.UpdateRule = ptr("user = @request.auth.id")
 		existing.DeleteRule = ptr("user = @request.auth.id")
 		return app.Save(existing)
@@ -119,7 +123,7 @@ func ensureSessionsCollection(app core.App) error {
 
 	col.ListRule = ptr("user = @request.auth.id")
 	col.ViewRule = ptr("user = @request.auth.id")
-	col.CreateRule = ptr("id != '' && user = @request.auth.id")
+	col.CreateRule = nil
 	col.UpdateRule = ptr("user = @request.auth.id")
 	col.DeleteRule = ptr("user = @request.auth.id")
 
@@ -131,9 +135,10 @@ func ensureMessagesCollection(app core.App) error {
 	if existing != nil {
 		existing.ListRule = ptr("session.user = @request.auth.id")
 		existing.ViewRule = ptr("session.user = @request.auth.id")
-		existing.CreateRule = ptr("id != ''")
-		existing.UpdateRule = ptr("")
-		existing.DeleteRule = ptr("")
+		// Messages are written exclusively by the Go handlers.
+		existing.CreateRule = nil
+		existing.UpdateRule = nil
+		existing.DeleteRule = nil
 		return app.Save(existing)
 	}
 
@@ -171,9 +176,9 @@ func ensureMessagesCollection(app core.App) error {
 
 	col.ListRule = ptr("session.user = @request.auth.id")
 	col.ViewRule = ptr("session.user = @request.auth.id")
-	col.CreateRule = ptr("id != ''")
-	col.UpdateRule = ptr("")
-	col.DeleteRule = ptr("")
+	col.CreateRule = nil
+	col.UpdateRule = nil
+	col.DeleteRule = nil
 
 	return app.Save(col)
 }

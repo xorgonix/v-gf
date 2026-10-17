@@ -268,6 +268,7 @@ func HandleCreatePersona(e *core.RequestEvent) error {
 			Value:    sessionRecord.Id,
 			Path:     "/",
 			HttpOnly: true,
+			Secure:   isSecureRequest(e),
 			SameSite: http.SameSiteLaxMode,
 		})
 
