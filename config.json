@@ -1,5 +1,0 @@
-{
-  "llm_base_url": "http://10.222.190.35:1234/v1",
-  "llm_model": "gemma-4-12b-it-aeon-abliterated-k4",
-  "llm_api_key": "lmstudio"
-}

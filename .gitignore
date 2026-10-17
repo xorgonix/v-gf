@@ -5,6 +5,7 @@
 *.log
 cookies*.txt
 codebase_dump.txt
+config.json
 
 # runtime databases (PocketBase)
 pb_data/

@@ -1,0 +1,6 @@
+{
+  "llm_base_url": "http://localhost:1234/v1",
+  "llm_model": "your-persona-model",
+  "llm_judge_model": "your-judge-model",
+  "llm_api_key": "lmstudio"
+}

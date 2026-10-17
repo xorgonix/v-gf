@@ -1,3 +1,0 @@
- INFO  Accepting connections at http://localhost:1940
- HTTP  2026-08-20 1:10:40 a.m. ::1 GET /index.html
- HTTP  2026-08-20 1:10:40 a.m. ::1 Returned 301 in 11 ms
