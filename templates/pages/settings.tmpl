@@ -68,7 +68,9 @@
             <div class="card-body">
                 <h2 class="card-title">Data Management</h2>
                 <div class="flex gap-4 flex-wrap">
+                    {{ if .IsSuperuser }}
                     <a href="/_/" class="btn btn-outline btn-sm">Open Admin Panel</a>
+                    {{ end }}
                 </div>
                 <p class="text-xs text-base-content/50 mt-2">
                     All session data is stored locally in <code>pb_data/db.sqlite</code>. Deleting this folder erases all messages and state.

@@ -7,15 +7,16 @@ import (
 )
 
 type LLMConfig struct {
-	BaseURL string `json:"llm_base_url"`
-	Model   string `json:"llm_model"`
-	APIKey  string `json:"llm_api_key"`
+	BaseURL    string `json:"llm_base_url"`
+	Model      string `json:"llm_model"`
+	JudgeModel string `json:"llm_judge_model"`
+	APIKey     string `json:"llm_api_key"`
 }
 
 var (
-	once    sync.Once
+	once     sync.Once
 	instance *LLMConfig
-	loadErr error
+	loadErr  error
 )
 
 func Load() (*LLMConfig, error) {
@@ -32,6 +33,9 @@ func Load() (*LLMConfig, error) {
 			return
 		}
 
+		if cfg.JudgeModel == "" {
+			cfg.JudgeModel = cfg.Model
+		}
 		instance = &cfg
 	})
 

@@ -1,9 +1,10 @@
 <div class="chat chat-end">
+    <div class="chat-header text-xs opacity-50 mb-1">{{ .Now }}</div>
     <div class="chat-bubble chat-bubble-primary">{{ .UserContent }}</div>
 </div>
 
 <div class="chat chat-start">
-    <div class="chat-header text-xs opacity-50 mb-1">{{ .PersonaName }}</div>
+    <div class="chat-header text-xs opacity-50 mb-1">{{ .PersonaName }} · {{ .Now }}</div>
     <div class="chat-bubble">{{ .PersonaContent }}</div>
 </div>
 

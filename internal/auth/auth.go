@@ -2,7 +2,6 @@ package auth
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/hook"
@@ -10,19 +9,28 @@ import (
 
 func LoadAuthFromCookie() *hook.Handler[*core.RequestEvent] {
 	return &hook.Handler[*core.RequestEvent]{
-		Id:       "loadAuthFromCookie",
+		Id:       "pbLoadAuthFromCookie",
 		Priority: -5,
 		Func: func(e *core.RequestEvent) error {
 			if e.Auth != nil {
 				return e.Next()
 			}
 
+			token := ""
 			cookie, err := e.Request.Cookie("auth_token")
-			if err != nil || cookie.Value == "" {
+			if err == nil && cookie.Value != "" {
+				token = cookie.Value
+			}
+			if token == "" {
+				if pb, pbErr := e.Request.Cookie("pb_auth"); pbErr == nil && pb.Value != "" {
+					token = pb.Value
+				}
+			}
+			if token == "" {
 				return e.Next()
 			}
 
-			record, tokenErr := e.App.FindAuthRecordByToken(cookie.Value, core.TokenTypeAuth)
+			record, tokenErr := e.App.FindAuthRecordByToken(token, core.TokenTypeAuth)
 			if tokenErr != nil {
 				return e.Next()
 			}
@@ -33,47 +41,21 @@ func LoadAuthFromCookie() *hook.Handler[*core.RequestEvent] {
 	}
 }
 
-func EnsureGuestAuth() *hook.Handler[*core.RequestEvent] {
-	return &hook.Handler[*core.RequestEvent]{
-		Id:       "ensureGuestAuth",
-		Priority: -6,
-		Func: func(e *core.RequestEvent) error {
-			if e.Auth != nil {
-				return e.Next()
-			}
-
-			guestRecord, err := e.App.FindAuthRecordByEmail("users", "guest@local.test")
-			if err != nil {
-				usersCol, colErr := e.App.FindCollectionByNameOrId("users")
-				if colErr != nil {
-					return e.Next()
-				}
-				record := core.NewRecord(usersCol)
-				record.SetEmail("guest@local.test")
-				record.SetPassword("guest_local_test_v1")
-				if saveErr := e.App.Save(record); saveErr != nil {
-					return e.Next()
-				}
-				guestRecord = record
-			}
-
-			token, err := guestRecord.NewAuthToken()
-			if err != nil {
-				return e.Next()
-			}
-
-			cookie := &http.Cookie{
-				Name:     "auth_token",
-				Value:    token,
-				Path:     "/",
-				HttpOnly: true,
-				SameSite: http.SameSiteLaxMode,
-				MaxAge:   int(7 * 24 * time.Hour / time.Second),
-			}
-			e.Response.Header().Add("Set-Cookie", cookie.String())
-			e.Auth = guestRecord
-
-			return e.Next()
-		},
+func RequireAuth(fn func(*core.RequestEvent) error) func(*core.RequestEvent) error {
+	return func(e *core.RequestEvent) error {
+		if e.Auth == nil {
+			e.Response.Header().Set("HX-Redirect", "/login")
+			return e.Redirect(http.StatusFound, "/login")
+		}
+		return fn(e)
 	}
+}
+
+func RequireSuperuser(fn func(*core.RequestEvent) error) func(*core.RequestEvent) error {
+	return RequireAuth(func(e *core.RequestEvent) error {
+		if !e.HasSuperuserAuth() {
+			return e.Redirect(http.StatusFound, "/")
+		}
+		return fn(e)
+	})
 }

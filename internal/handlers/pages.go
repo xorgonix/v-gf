@@ -3,7 +3,6 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
-	"html/template"
 	"net/http"
 	"os"
 	"strconv"
@@ -25,15 +24,16 @@ type personaViewFull struct {
 }
 
 type personaConfigView struct {
-	DepthScore        int
-	DefensivenessScore  int
-	DensityScore      int
-	EffortScore       int
+	DepthScore         int
+	DefensivenessScore int
+	DensityScore       int
+	EffortScore        int
 }
 
 func HandleLanding(e *core.RequestEvent) error {
 	return renderTemplate(e, []string{"templates/layouts/base.tmpl"}, "templates/pages/landing.tmpl", map[string]any{
-		"Title": "Virtual Date Copilot — Practice Dating Conversations",
+		"Title":   "Virtual Date Copilot — Practice Dating Conversations",
+		"Success": e.Request.URL.Query().Get("success"),
 	})
 }
 
@@ -154,11 +154,21 @@ func HandleCreatePersona(e *core.RequestEvent) error {
 	effScore, _ := strconv.Atoi(e.Request.FormValue("effort_score"))
 	denScore, _ := strconv.Atoi(e.Request.FormValue("density_score"))
 
-	if depthScore <= 0 { depthScore = 5 }
-	if defScore <= 0 { defScore = 5 }
-	if expScore <= 0 { expScore = 5 }
-	if effScore <= 0 { effScore = 5 }
-	if denScore <= 0 { denScore = 5 }
+	if depthScore <= 0 {
+		depthScore = 5
+	}
+	if defScore <= 0 {
+		defScore = 5
+	}
+	if expScore <= 0 {
+		expScore = 5
+	}
+	if effScore <= 0 {
+		effScore = 5
+	}
+	if denScore <= 0 {
+		denScore = 5
+	}
 
 	var styleRules []string
 	for _, line := range strings.Split(styleRulesRaw, "\n") {
@@ -181,6 +191,8 @@ func HandleCreatePersona(e *core.RequestEvent) error {
 
 	cfg := models.PersonaConfig{
 		Name:           name,
+		Archetype:      archetype,
+		Bio:            bio,
 		VoiceDirective: voiceDirective,
 		StyleRules:     styleRules,
 	}
@@ -227,8 +239,12 @@ func HandleCreatePersona(e *core.RequestEvent) error {
 			TurnCount:  0,
 			ActiveMood: "Curious & Observant",
 		}
-		if initialState.Trust < 1 { initialState.Trust = 1 }
-		if initialState.Warmth < 1 { initialState.Warmth = 1 }
+		if initialState.Trust < 1 {
+			initialState.Trust = 1
+		}
+		if initialState.Warmth < 1 {
+			initialState.Warmth = 1
+		}
 
 		stateJSON, _ := json.Marshal(initialState)
 
@@ -262,11 +278,11 @@ func HandleCreatePersona(e *core.RequestEvent) error {
 }
 
 type sessionView struct {
-	ID           string
-	PersonaName  string
-	Scenario     string
-	MessageCount int
-	Created      string
+	ID            string
+	PersonaName   string
+	Scenario      string
+	MessageCount  int
+	Created       string
 	FormattedTime string
 }
 
@@ -289,7 +305,7 @@ func HandleHistory(e *core.RequestEvent) error {
 			personaName = personaRec.GetString("name")
 		}
 
-	msgs, _ := e.App.FindRecordsByFilter("messages", fmt.Sprintf("session='%s'", s.Id), "-created", 50, 0)
+		msgs, _ := e.App.FindRecordsByFilter("messages", fmt.Sprintf("session='%s'", s.Id), "-created", 50, 0)
 
 		created := s.GetDateTime("created")
 		sessionList = append(sessionList, sessionView{
@@ -326,10 +342,10 @@ func HandleSettings(e *core.RequestEvent) error {
 	}
 
 	return renderTemplate(e, []string{"templates/layouts/base.tmpl"}, "templates/pages/settings.tmpl", map[string]any{
-		"Title":       "Settings",
-		"LLMBaseURL":  cfg.BaseURL,
-		"LLModel":     cfg.Model,
-		"Personas":    personaList,
+		"Title":      "Settings",
+		"LLMBaseURL": cfg.BaseURL,
+		"LLModel":    cfg.Model,
+		"Personas":   personaList,
 	})
 }
 
@@ -353,21 +369,21 @@ func loadLLMConfig() (llmConfigView, error) {
 }
 
 func renderTemplate(e *core.RequestEvent, layoutFiles []string, pageFile string, data map[string]any) error {
-	allFiles := append(layoutFiles, pageFile)
-	tmpl, parseErr := template.New("").Funcs(template.FuncMap{
-		"default": func(def interface{}, given ...interface{}) interface{} {
-			if len(given) == 0 || (len(given) == 1 && given[0] == nil) {
-				return def
-			}
-			if s, ok := given[0].(string); ok && s == "" {
-				return def
-			}
-			return given[0]
-		},
-	}).ParseFiles(allFiles...)
+	if e.Auth != nil {
+		data["IsLoggedIn"] = true
+		data["AuthName"] = e.Auth.GetString("name")
+		_, isSU := e.App.FindAuthRecordByEmail(core.CollectionNameSuperusers, e.Auth.GetString("email"))
+		data["IsSuperuser"] = isSU
+	} else {
+		data["IsLoggedIn"] = false
+		data["AuthName"] = ""
+		data["IsSuperuser"] = false
+	}
 
-	if parseErr != nil {
-		return e.InternalServerError("Template parse error", parseErr)
+	allFiles := append(layoutFiles, pageFile)
+	tmpl := getTemplate(allFiles...)
+	if tmpl == nil {
+		return e.InternalServerError("Template not found: "+pageFile, nil)
 	}
 
 	var sb strings.Builder

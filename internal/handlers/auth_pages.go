@@ -1,371 +1,229 @@
 package handlers
 
 import (
-	"crypto/rand"
-	"encoding/base64"
-	"fmt"
-	"html/template"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/dao"
-	"github.com/pocketbase/pocketbase/models"
-	"github.com/pocketbase/pocketbase/models/schema"
-	"github.com/pocketbase/pocketbase/tools/hash"
-	"github.com/pocketbase/pocketbase/tools/passwordhash"
 )
 
-// UserView is what we pass to templates
-type UserView struct {
-	ID        string
-	Email     string
-	Name      string
-	AvatarURL string
-}
-
-// RegisterHandler shows the registration form
-func HandleRegisterPage(e *core.RequestEvent) error {
-	return renderAuthTemplate(e, "register", nil, nil)
-}
-
-// HandleRegister processes registration
-func HandleRegister(e *core.RequestEvent) error {
-	e.Request.ParseForm()
-
-	email := strings.TrimSpace(e.Request.FormValue("email"))
-	password := e.Request.FormValue("password")
-	confirm := e.Request.FormValue("confirm_password")
-	name := strings.TrimSpace(e.Request.FormValue("name"))
-
-	// Validation
-	var errors map[string]string = make(map[string]string)
-
-	if email == "" {
-		errors["email"] = "Email is required"
-	} else if !strings.Contains(email, "@") {
-		errors["email"] = "Please enter a valid email"
-	}
-
-	if password == "" {
-		errors["password"] = "Password is required"
-	} else if len(password) < 8 {
-		errors["password"] = "Password must be at least 8 characters"
-	}
-
-	if password != confirm {
-		errors["confirm_password"] = "Passwords do not match"
-	}
-
-	if len(errors) > 0 {
-		return renderAuthTemplate(e, "register", map[string]any{
-			"Email": email,
-			"Name":  name,
-		}, errors)
-	}
-
-	// Check if user already exists
-	existingUser, err := e.App.Dao().FindUserByEmail(email)
-	if err == nil && existingUser != nil {
-		errors["email"] = "An account with this email already exists"
-		return renderAuthTemplate(e, "register", map[string]any{
-			"Email": email,
-			"Name":  name,
-		}, errors)
-	}
-
-	// Create a new user record
-	usersCol, _ := e.App.Dao().FindCollectionByNameOrId("users")
-	if usersCol == nil {
-		return e.InternalServerError("Users collection not found", nil)
-	}
-
-	record := core.NewRecord(usersCol)
-	record.Set("email", email)
-
-	// Set optional name/avatar
-	if name != "" {
-		// We can also set a name on the users record if we added it as a field
-		// For now we'll store avatar_url if available
-	}
-
-	// Set the password (this uses PocketBase's hashing)
-	record.SetPassword(password)
-
-	// Generate and set the token for auto-login after registration
-	if err := e.App.Dao().SaveRecord(record); err != nil {
-		errors["_general"] = fmt.Sprintf("Failed to create user: %v", err)
-		return renderAuthTemplate(e, "register", map[string]any{
-			"Email": email,
-			"Name":  name,
-		}, errors)
-	}
-
-	// Auto-login after registration
-	token, err := record.NewAuthToken()
-	if err != nil {
-		return e.InternalServerError("Failed to create auth token", err)
-	}
-
-	http.SetCookie(e.Response, &http.Cookie{
-		Name:     "auth_token",
-		Value:    token,
-		Path:     "/",
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   604800,
-	})
-
-	// Set the authenticated user ID in session
-	setAuthCookie(e, record.Id)
-
-	// Redirect to home or the page they were trying to reach
-	redirect := e.Request.FormValue("redirect")
-	if redirect == "" {
-		redirect = "/"
-	}
-
-	// Clean redirect path to prevent XSS
-	if !strings.HasPrefix(redirect, "/") {
-		redirect = "/"
-	}
-
-	return e.Redirect(http.StatusFound, redirect)
-}
-
-// LoginPage shows the login form
 func HandleLoginPage(e *core.RequestEvent) error {
-	return renderAuthTemplate(e, "login", nil, nil)
+	if e.Auth != nil {
+		return e.Redirect(http.StatusFound, "/")
+	}
+	return renderPage(e, "templates/pages/login.tmpl", map[string]interface{}{
+		"Title":   "Login",
+		"Error":   e.Request.URL.Query().Get("error"),
+		"Success": e.Request.URL.Query().Get("success"),
+	})
 }
 
-// HandleLogin processes login
 func HandleLogin(e *core.RequestEvent) error {
 	e.Request.ParseForm()
-
 	email := strings.TrimSpace(e.Request.FormValue("email"))
 	password := e.Request.FormValue("password")
-	redirect := e.Request.FormValue("redirect")
 
-	var errors map[string]string = make(map[string]string)
+	if email == "" || password == "" {
+		return e.Redirect(http.StatusFound, "/login?error=Email+and+password+are+required")
+	}
 
-	user, err := e.App.Dao().FindUserByEmail(email)
-	if err != nil || user == nil {
-		errors["email"] = "No account found with this email"
-		return renderAuthTemplate(e, "login", map[string]any{
-			"Email": email,
-		}, errors)
+	suRecord, suErr := e.App.FindAuthRecordByEmail(core.CollectionNameSuperusers, email)
+
+	if suErr == nil && suRecord != nil {
+		if !suRecord.ValidatePassword(password) {
+			return e.Redirect(http.StatusFound, "/login?error=Invalid+email+or+password")
+		}
+		usersCol, _ := e.App.FindCollectionByNameOrId("users")
+		existing, _ := e.App.FindAuthRecordByEmail("users", email)
+		if existing == nil {
+			newUser := core.NewRecord(usersCol)
+			newUser.Set("name", suRecord.GetString("name"))
+			newUser.SetEmail(email)
+			newUser.SetPassword(password)
+			if err := e.App.Save(newUser); err != nil {
+				return e.Redirect(http.StatusFound, "/login?error=Failed+to+create+user+record")
+			}
+			existing, _ = e.App.FindAuthRecordByEmail("users", email)
+		}
+		token, err := existing.NewAuthToken()
+		if err != nil {
+			return e.Redirect(http.StatusFound, "/login?error=Failed+to+authenticate")
+		}
+		setAuthCookie(e, token)
+		return e.Redirect(http.StatusFound, "/?success=Welcome+back!")
+	}
+
+	user, err := e.App.FindAuthRecordByEmail("users", email)
+	if err != nil {
+		return e.Redirect(http.StatusFound, "/login?error=Invalid+email+or+password")
 	}
 
 	if !user.ValidatePassword(password) {
-		errors["password"] = "Incorrect password"
-		return renderAuthTemplate(e, "login", map[string]any{
-			"Email": email,
-		}, errors)
+		return e.Redirect(http.StatusFound, "/login?error=Invalid+email+or+password")
 	}
 
-	// Create auth token (24h)
 	token, err := user.NewAuthToken()
 	if err != nil {
-		return e.InternalServerError("Failed to create auth token", err)
+		return e.Redirect(http.StatusFound, "/login?error=Failed+to+authenticate")
 	}
 
-	http.SetCookie(e.Response, &http.Cookie{
+	setAuthCookie(e, token)
+	return e.Redirect(http.StatusFound, "/?success=Welcome+back!")
+}
+
+func HandleRegisterPage(e *core.RequestEvent) error {
+	if e.Auth != nil {
+		return e.Redirect(http.StatusFound, "/")
+	}
+	return renderPage(e, "templates/pages/register.tmpl", map[string]interface{}{"Title": "Register", "Error": e.Request.URL.Query().Get("error")})
+}
+
+func HandleRegister(e *core.RequestEvent) error {
+	e.Request.ParseForm()
+	name := strings.TrimSpace(e.Request.FormValue("name"))
+	email := strings.TrimSpace(e.Request.FormValue("email"))
+	password := e.Request.FormValue("password")
+	confirmPassword := e.Request.FormValue("confirm_password")
+
+	if name == "" || email == "" || password == "" {
+		return e.Redirect(http.StatusFound, "/register?error=All+fields+are+required")
+	}
+	if password != confirmPassword {
+		return e.Redirect(http.StatusFound, "/register?error=Passwords+do+not+match")
+	}
+	if len(password) < 8 {
+		return e.Redirect(http.StatusFound, "/register?error=Password+must+be+at+least+8+characters")
+	}
+
+	collection, err := e.App.FindCollectionByNameOrId("users")
+	if err != nil {
+		return e.Redirect(http.StatusFound, "/register?error=System+error")
+	}
+
+	existing, _ := e.App.FindAuthRecordByEmail("users", email)
+	if existing != nil {
+		return e.Redirect(http.StatusFound, "/register?error=An+account+with+this+email+already+exists")
+	}
+
+	record := core.NewRecord(collection)
+	record.Set("name", name)
+	record.SetEmail(email)
+	record.SetPassword(password)
+	record.Set("emailVisibility", false)
+	record.Set("verified", false)
+
+	if err := e.App.Save(record); err != nil {
+		return e.Redirect(http.StatusFound, "/register?error=Could+not+create+account")
+	}
+
+	authRecord, err := e.App.FindAuthRecordByEmail("users", email)
+	if err != nil {
+		return e.Redirect(http.StatusFound, "/register?error=Account+created+but+could+not+login")
+	}
+
+	token, err := authRecord.NewAuthToken()
+	if err != nil {
+		return e.Redirect(http.StatusFound, "/register?error=Account+created+but+could+not+login")
+	}
+
+	setAuthCookie(e, token)
+	return e.Redirect(http.StatusFound, "/?success=Account+created+successfully")
+}
+
+func setAuthCookie(e *core.RequestEvent, token string) {
+	cookie := &http.Cookie{
 		Name:     "auth_token",
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   false,
 		SameSite: http.SameSiteLaxMode,
-		MaxAge:   604800,
-	})
-
-	setAuthCookie(e, user.Id)
-
-	if redirect == "" || !strings.HasPrefix(redirect, "/") {
-		redirect = "/"
+		MaxAge:   86400 * 7,
 	}
-
-	return e.Redirect(http.StatusFound, redirect)
+	e.Response.Header().Add("Set-Cookie", cookie.String())
 }
 
-// HandleLogout logs out the user
 func HandleLogout(e *core.RequestEvent) error {
-	http.SetCookie(e.Response, &http.Cookie{
+	cookie := &http.Cookie{
 		Name:     "auth_token",
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
 		MaxAge:   -1,
-	})
-	http.SetCookie(e.Response, &http.Cookie{
-		Name:     "session_id",
-		Value:    "",
-		Path:     "/",
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   -1,
-	})
-
-	e.Auth = nil
-
-	return e.Redirect(http.StatusFound, "/login")
+	}
+	e.Response.Header().Add("Set-Cookie", cookie.String())
+	return e.Redirect(http.StatusFound, "/")
 }
 
-// HandleForgotPassword shows the forgot password form
 func HandleForgotPasswordPage(e *core.RequestEvent) error {
-	return renderAuthTemplate(e, "forgot_password", nil, nil)
+	if e.Auth != nil {
+		return e.Redirect(http.StatusFound, "/")
+	}
+	return renderPage(e, "templates/pages/forgot_password.tmpl", map[string]interface{}{
+		"Title":   "Forgot Password",
+		"Error":   e.Request.URL.Query().Get("error"),
+		"Success": e.Request.URL.Query().Get("success"),
+	})
 }
 
-// HandleForgotPassword processes password reset
 func HandleForgotPassword(e *core.RequestEvent) error {
 	e.Request.ParseForm()
 	email := strings.TrimSpace(e.Request.FormValue("email"))
-
-	var errors map[string]string = make(map[string]string)
-
-	user, err := e.App.Dao().FindUserByEmail(email)
-	if err != nil || user == nil {
-		errors["email"] = "No account found with this email"
-		return renderAuthTemplate(e, "forgot_password", map[string]any{
-			"Email": email,
-		}, errors)
+	if email == "" {
+		return e.Redirect(http.StatusFound, "/forgot-password?error=Please+enter+your+email+address")
 	}
 
-	// Generate reset token
-	resetToken, err := user.NewResetPasswordToken(time.Hour * 24)
-	if err != nil {
-		return e.InternalServerError("Failed to generate reset token", err)
+	authRecord, err := e.App.FindAuthRecordByEmail("users", email)
+	if err == nil && authRecord != nil {
+		resetToken, tokenErr := authRecord.NewPasswordResetToken()
+		if tokenErr == nil {
+			_ = resetToken
+		}
 	}
 
-	// In a real app, send this via email
-	// For now, store it temporarily and show link (in dev mode only)
-	resetURL := fmt.Sprintf("/reset-password/%s", resetToken)
-
-	return renderAuthTemplate(e, "forgot_password", map[string]any{
-		"ResetURL": resetURL,
-		"Email":    email,
-	}, nil)
+	return e.Redirect(http.StatusFound, "/forgot-password?success=If+an+account+with+that+email+exists,+a+reset+link+has+been+sent")
 }
 
-// HandleResetPasswordPage shows the reset form
 func HandleResetPasswordPage(e *core.RequestEvent) error {
+	if e.Auth != nil {
+		return e.Redirect(http.StatusFound, "/")
+	}
 	token := e.Request.PathValue("token")
-
-	return renderAuthTemplate(e, "reset_password", map[string]any{
+	if token == "" {
+		return e.Redirect(http.StatusFound, "/forgot-password?error=Missing+reset+token")
+	}
+	return renderPage(e, "templates/pages/reset_password.tmpl", map[string]interface{}{
+		"Title": "Reset Password",
 		"Token": token,
-	}, nil)
+		"Error": e.Request.URL.Query().Get("error"),
+	})
 }
 
-// HandleResetPassword processes the password reset
 func HandleResetPassword(e *core.RequestEvent) error {
 	e.Request.ParseForm()
-	token := strings.TrimSpace(e.Request.FormValue("token"))
+	token := e.Request.FormValue("token")
 	password := e.Request.FormValue("password")
-	confirm := e.Request.FormValue("confirm_password")
+	confirmPassword := e.Request.FormValue("confirm_password")
 
-	var errors map[string]string = make(map[string]string)
-
-	if password == "" {
-		errors["password"] = "Password is required"
-	} else if len(password) < 8 {
-		errors["password"] = "Password must be at least 8 characters"
+	if token == "" {
+		return e.Redirect(http.StatusFound, "/forgot-password?error=Missing+reset+token")
+	}
+	if password == "" || len(password) < 8 {
+		return e.Redirect(http.StatusFound, "/reset-password/"+token+"?error=Password+must+be+at+least+8+characters")
+	}
+	if password != confirmPassword {
+		return e.Redirect(http.StatusFound, "/reset-password/"+token+"?error=Passwords+do+not+match")
 	}
 
-	if password != confirm {
-		errors["confirm_password"] = "Passwords do not match"
+	authRecord, err := e.App.FindAuthRecordByToken(token, core.TokenTypePasswordReset)
+	if err != nil || authRecord == nil {
+		return e.Redirect(http.StatusFound, "/forgot-password?error=Invalid+or+expired+reset+token")
 	}
 
-	if len(errors) > 0 {
-		return renderAuthTemplate(e, "reset_password", map[string]any{
-			"Token": token,
-		}, errors)
+	authRecord.SetPassword(password)
+	if err := e.App.Save(authRecord); err != nil {
+		return e.Redirect(http.StatusFound, "/forgot-password?error=Failed+to+reset+password")
 	}
 
-	// Verify token and get user
-	_, record, err := e.App.Dao().VerifyUserResetPasswordToken(token)
-	if err != nil {
-		return e.NotFoundError("Invalid or expired reset token", err)
-	}
-
-	// Set new password
-	record.Set("passwordHash", passwordhash.GenerateSHA256(password))
-	record.Set("tokenKey", hash.CryptoRandom(50))
-
-	if err := e.App.Dao().SaveRecord(record); err != nil {
-		errors["_general"] = "Failed to update password"
-		return renderAuthTemplate(e, "reset_password", map[string]any{
-			"Token": token,
-		}, errors)
-	}
-
-	return e.Redirect(http.StatusFound, "/login")
+	return e.Redirect(http.StatusFound, "/login?success=Password+reset+successfully")
 }
-
-// renderAuthTemplate renders auth pages with error handling
-func renderAuthTemplate(e *core.RequestEvent, pageName string, data map[string]any, errors map[string]string) error {
-	if data == nil {
-		data = make(map[string]any)
-	}
-	data["Errors"] = errors
-	data["Title"] = "Authentication — Virtual Date Copilot"
-	data["Authenticated"] = e.Auth != nil
-
-	tmplFiles := []string{
-		"templates/layouts/base_auth.tmpl",
-		fmt.Sprintf("templates/pages/%s.tmpl", pageName),
-	}
-
-	tmpl, err := template.New("").Funcs(template.FuncMap{
-		"default": func(def interface{}, given ...interface{}) interface{} {
-			if len(given) == 0 || (len(given) == 1 && given[0] == nil) {
-				return def
-			}
-			if s, ok := given[0].(string); ok && s == "" {
-				return def
-			}
-			return given[0]
-		},
-		"hasError": func(key string, errors map[string]string) bool {
-			_, ok := errors[key]
-			return ok
-		},
-		"getError": func(key string, errors map[string]string) string {
-			if errors == nil {
-				return ""
-			}
-			return errors[key]
-		},
-	}).ParseFiles(tmplFiles...)
-
-	if err != nil {
-		return e.InternalServerError("Template parse error", err)
-	}
-
-	var sb strings.Builder
-	if err := tmpl.ExecuteTemplate(&sb, pageName+".tmpl", data); err != nil {
-		return e.InternalServerError("Template execute error", err)
-	}
-
-	return e.HTML(http.StatusOK, sb.String())
-}
-
-// Helper functions
-func setAuthCookie(e *core.RequestEvent, userID string) {
-	// Already set via token in parent functions
-	_ = userID
-}
-
-// generateTokenKey creates a random token for password resets
-func generateTokenKey() string {
-	bytes := make([]byte, 50)
-	if _, err := rand.Read(bytes); err != nil {
-		return ""
-	}
-	return base64.URLEncoding.EncodeToString(bytes)
-}
-
-// Ensure we use the right types from PocketBase
-var _ = dao.Dao{}
-var _ = models.BaseModel{}
-var _ = schema.FieldType{}

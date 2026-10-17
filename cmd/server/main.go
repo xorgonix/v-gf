@@ -15,7 +15,6 @@ func main() {
 	app := pocketbase.New()
 
 	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
-		e.Router.Bind(auth.EnsureGuestAuth())
 		e.Router.Bind(auth.LoadAuthFromCookie())
 
 		if err := collections.Setup(e.App); err != nil {
@@ -41,12 +40,22 @@ func registerRoutes(e *core.ServeEvent) {
 	e.Router.GET("/cookies", handlers.HandleCookies)
 	e.Router.GET("/terms", handlers.HandleTerms)
 	e.Router.GET("/personas", handlers.HandlePersonas)
-	e.Router.GET("/personas/new", handlers.HandleNewPersonaPage)
-	e.Router.POST("/personas/new", handlers.HandleCreatePersona)
-	e.Router.GET("/history", handlers.HandleHistory)
-	e.Router.GET("/settings", handlers.HandleSettings)
+	e.Router.GET("/personas/new", auth.RequireSuperuser(handlers.HandleNewPersonaPage))
+	e.Router.POST("/personas/new", auth.RequireSuperuser(handlers.HandleCreatePersona))
+	e.Router.GET("/history", auth.RequireAuth(handlers.HandleHistory))
+	e.Router.GET("/settings", auth.RequireAuth(handlers.HandleSettings))
 
-	e.Router.POST("/session/new", handlers.HandleCreateSession)
-	e.Router.GET("/session/{id}", handlers.HandleSessionPage)
-	e.Router.POST("/session/{id}/message", handlers.HandleSendMessage)
+	e.Router.POST("/session/new", auth.RequireAuth(handlers.HandleCreateSession))
+	e.Router.GET("/session/{id}", auth.RequireAuth(handlers.HandleSessionPage))
+	e.Router.POST("/session/{id}/message", auth.RequireAuth(handlers.HandleSendMessage))
+
+	e.Router.GET("/register", handlers.HandleRegisterPage)
+	e.Router.POST("/register", handlers.HandleRegister)
+	e.Router.GET("/login", handlers.HandleLoginPage)
+	e.Router.POST("/login", handlers.HandleLogin)
+	e.Router.GET("/auth/logout", handlers.HandleLogout)
+	e.Router.GET("/forgot-password", handlers.HandleForgotPasswordPage)
+	e.Router.POST("/forgot-password", handlers.HandleForgotPassword)
+	e.Router.GET("/reset-password/{token}", handlers.HandleResetPasswordPage)
+	e.Router.POST("/reset-password/{token}", handlers.HandleResetPassword)
 }

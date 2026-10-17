@@ -40,15 +40,26 @@ func ensureUsersCollection(app core.App) error {
 
 	if !hasAvatar {
 		users.Fields.Add(&core.TextField{Name: "avatar_url", Required: false})
-		return app.Save(users)
 	}
-	return nil
+
+	users.ListRule = ptr("")
+	users.ViewRule = ptr("")
+	users.CreateRule = ptr("")
+	users.UpdateRule = ptr("")
+	users.DeleteRule = ptr("")
+
+	return app.Save(users)
 }
 
 func ensurePersonasCollection(app core.App) error {
 	existing, _ := app.FindCollectionByNameOrId("personas")
 	if existing != nil {
-		return nil
+		existing.ListRule = nil
+		existing.ViewRule = nil
+		existing.CreateRule = ptr("")
+		existing.UpdateRule = ptr("")
+		existing.DeleteRule = ptr("")
+		return app.Save(existing)
 	}
 
 	col := core.NewBaseCollection("personas")
@@ -59,13 +70,24 @@ func ensurePersonasCollection(app core.App) error {
 	col.Fields.Add(&core.JSONField{Name: "config_json", Required: true})
 	col.Fields.Add(&core.AutodateField{Name: "created", OnCreate: true})
 
+	col.ListRule = nil
+	col.ViewRule = nil
+	col.CreateRule = ptr("")
+	col.UpdateRule = ptr("")
+	col.DeleteRule = ptr("")
+
 	return app.Save(col)
 }
 
 func ensureSessionsCollection(app core.App) error {
 	existing, _ := app.FindCollectionByNameOrId("sessions")
 	if existing != nil {
-		return nil
+		existing.ListRule = ptr("user = @request.auth.id")
+		existing.ViewRule = ptr("user = @request.auth.id")
+		existing.CreateRule = ptr("id != '' && user = @request.auth.id")
+		existing.UpdateRule = ptr("user = @request.auth.id")
+		existing.DeleteRule = ptr("user = @request.auth.id")
+		return app.Save(existing)
 	}
 
 	personasCol, err := app.FindCollectionByNameOrId("personas")
@@ -95,13 +117,24 @@ func ensureSessionsCollection(app core.App) error {
 	col.Fields.Add(&core.AutodateField{Name: "created", OnCreate: true})
 	col.Fields.Add(&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true})
 
+	col.ListRule = ptr("user = @request.auth.id")
+	col.ViewRule = ptr("user = @request.auth.id")
+	col.CreateRule = ptr("id != '' && user = @request.auth.id")
+	col.UpdateRule = ptr("user = @request.auth.id")
+	col.DeleteRule = ptr("user = @request.auth.id")
+
 	return app.Save(col)
 }
 
 func ensureMessagesCollection(app core.App) error {
 	existing, _ := app.FindCollectionByNameOrId("messages")
 	if existing != nil {
-		return nil
+		existing.ListRule = ptr("session.user = @request.auth.id")
+		existing.ViewRule = ptr("session.user = @request.auth.id")
+		existing.CreateRule = ptr("id != ''")
+		existing.UpdateRule = ptr("")
+		existing.DeleteRule = ptr("")
+		return app.Save(existing)
 	}
 
 	sessionsCol, err := app.FindCollectionByNameOrId("sessions")
@@ -136,7 +169,17 @@ func ensureMessagesCollection(app core.App) error {
 	col.Fields.Add(&core.JSONField{Name: "state_after_json", Required: true})
 	col.Fields.Add(&core.AutodateField{Name: "created", OnCreate: true})
 
+	col.ListRule = ptr("session.user = @request.auth.id")
+	col.ViewRule = ptr("session.user = @request.auth.id")
+	col.CreateRule = ptr("id != ''")
+	col.UpdateRule = ptr("")
+	col.DeleteRule = ptr("")
+
 	return app.Save(col)
+}
+
+func ptr(s string) *string {
+	return &s
 }
 
 func seedDefaultPersonas(app core.App) error {
@@ -158,13 +201,13 @@ func seedDefaultPersonas(app core.App) error {
 			"Max 2 sentences",
 		},
 		"mechanics": map[string]int{
-			"density_score":     3,
+			"density_score":        3,
 			"expressiveness_score": 9,
-			"effort_score":      8,
+			"effort_score":         8,
 		},
 		"psychology": map[string]int{
-			"depth_score":          4,
-			"defensiveness_score":  7,
+			"depth_score":         4,
+			"defensiveness_score": 7,
 		},
 		"linguistics": map[string]any{
 			"vocabulary":    []string{"literally", "unhinged", "bold"},

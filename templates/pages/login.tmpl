@@ -1,0 +1,38 @@
+{{ define "content" }}
+<div class="flex justify-center min-h-[70vh] items-center">
+    <div class="card bg-base-100 shadow-xl border border-base-300 w-full max-w-md">
+        <div class="card-body">
+            <h2 class="card-title text-2xl justify-center mb-4">Welcome Back</h2>
+            {{ if .Success }}
+            <div class="alert alert-success mb-4">
+                <span>{{ .Success }}</span>
+            </div>
+            {{ end }}
+            {{ if .Error }}
+            <div class="alert alert-error mb-4">
+                <span>{{ .Error }}</span>
+            </div>
+            {{ end }}
+            <form method="POST" action="/login">
+                <div class="form-control mb-4">
+                    <label class="label">
+                        <span class="label-text">Email</span>
+                    </label>
+                    <input type="email" name="email" class="input input-bordered w-full" placeholder="you@example.com" required>
+                </div>
+                <div class="form-control mb-6">
+                    <label class="label">
+                        <span class="label-text">Password</span>
+                    </label>
+                    <input type="password" name="password" class="input input-bordered w-full" placeholder="Your password" required minlength="8">
+                </div>
+                <button type="submit" class="btn btn-primary w-full">Login</button>
+            </form>
+            <div class="text-center mt-4">
+                <span class="text-base-content/60">Don't have an account?</span>
+                <a href="/register" class="link link-primary ml-1">Register</a>
+            </div>
+        </div>
+    </div>
+</div>
+{{ end }}

@@ -3,10 +3,10 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
-	"html/template"
 	"net/http"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"virtual-date-copilot/internal/engine"
 	"virtual-date-copilot/internal/models"
@@ -15,21 +15,27 @@ import (
 )
 
 func renderPage(e *core.RequestEvent, pageName string, data any) error {
-	files := []string{"templates/layouts/base.tmpl", pageName}
-	tmpl, parseErr := template.New("").Funcs(template.FuncMap{
-		"default": func(def interface{}, given ...interface{}) interface{} {
-			if len(given) == 0 || (len(given) == 1 && given[0] == nil) {
-				return def
-			}
-			if s, ok := given[0].(string); ok && s == "" {
-				return def
-			}
-			return given[0]
-		},
-	}).ParseFiles(files...)
+	m, ok := data.(map[string]interface{})
+	if !ok {
+		m = make(map[string]interface{})
+	}
 
-	if parseErr != nil {
-		return e.InternalServerError("Template parse error", parseErr)
+	if e.Auth != nil {
+		m["IsLoggedIn"] = true
+		m["AuthName"] = e.Auth.GetString("name")
+		m["Auth"] = e.Auth
+		_, isSU := e.App.FindAuthRecordByEmail(core.CollectionNameSuperusers, e.Auth.GetString("email"))
+		m["IsSuperuser"] = isSU
+	} else {
+		m["IsLoggedIn"] = false
+		m["AuthName"] = ""
+		m["Auth"] = nil
+		m["IsSuperuser"] = false
+	}
+
+	tmpl := getTemplate("templates/layouts/base.tmpl", pageName)
+	if tmpl == nil {
+		return e.InternalServerError("Template not found: "+pageName, nil)
 	}
 
 	var sb strings.Builder
@@ -41,20 +47,9 @@ func renderPage(e *core.RequestEvent, pageName string, data any) error {
 }
 
 func renderPartial(e *core.RequestEvent, partialName string, data any) error {
-	tmpl, parseErr := template.New("").Funcs(template.FuncMap{
-		"default": func(def interface{}, given ...interface{}) interface{} {
-			if len(given) == 0 || (len(given) == 1 && given[0] == nil) {
-				return def
-			}
-			if s, ok := given[0].(string); ok && s == "" {
-				return def
-			}
-			return given[0]
-		},
-	}).ParseFiles(partialName)
-
-	if parseErr != nil {
-		return e.InternalServerError("Template parse error", parseErr)
+	tmpl := getTemplate(partialName)
+	if tmpl == nil {
+		return e.InternalServerError("Template not found: "+partialName, nil)
 	}
 
 	base := filepath.Base(partialName)
@@ -82,15 +77,6 @@ func HandleCreateSession(e *core.RequestEvent) error {
 	if err != nil {
 		return e.NotFoundError("Persona not found", err)
 	}
-
-	var personaConfig models.PersonaConfig
-	if cfgRaw := personaRec.GetString("config_json"); cfgRaw != "" {
-		if err := json.Unmarshal([]byte(cfgRaw), &personaConfig); err != nil {
-			return e.InternalServerError("Invalid persona config", err)
-		}
-	}
-	personaConfig.Name = personaRec.GetString("name")
-	personaConfig.VoiceDirective = personaConfig.VoiceDirective
 
 	initialState := models.SessionState{
 		Warmth:     4,
@@ -135,6 +121,9 @@ func HandleSessionPage(e *core.RequestEvent) error {
 	if err != nil {
 		return e.NotFoundError("Session not found", err)
 	}
+	if sessionRec.GetString("user") != e.Auth.Id {
+		return e.NotFoundError("Session not found", nil)
+	}
 
 	personaRec, err := e.App.FindRecordById("personas", sessionRec.GetString("persona"))
 	if err != nil {
@@ -143,6 +132,8 @@ func HandleSessionPage(e *core.RequestEvent) error {
 
 	personaName := personaRec.GetString("name")
 
+	// Newest-first from the DB so the most recent 100 messages are captured,
+	// then reversed to chronological order for the transcript.
 	messages, err := e.App.FindRecordsByFilter("messages", fmt.Sprintf("session='%s'", sessionID), "-created", 100, 0)
 	if err != nil {
 		messages = nil
@@ -154,23 +145,27 @@ func HandleSessionPage(e *core.RequestEvent) error {
 	}
 
 	type messageView struct {
-		Sender  string
-		Content string
+		Sender    string
+		Content   string
+		CreatedAt string
 	}
 	var msgList []messageView
-	for _, m := range messages {
+	for i := len(messages) - 1; i >= 0; i-- {
+		m := messages[i]
+		created := m.GetDateTime("created")
 		msgList = append(msgList, messageView{
-			Sender:  m.GetString("sender"),
-			Content: m.GetString("content"),
+			Sender:    m.GetString("sender"),
+			Content:   m.GetString("content"),
+			CreatedAt: created.Time().Format("3:04 PM"),
 		})
 	}
 
 	return renderPage(e, "templates/pages/session.tmpl", map[string]any{
-		"SessionID":  sessionID,
+		"SessionID":   sessionID,
 		"PersonaName": personaName,
-		"Scenario":   sessionRec.GetString("scenario"),
-		"State":      state,
-		"Messages":   msgList,
+		"Scenario":    sessionRec.GetString("scenario"),
+		"State":       state,
+		"Messages":    msgList,
 	})
 }
 
@@ -187,6 +182,9 @@ func HandleSendMessage(e *core.RequestEvent) error {
 	if err != nil {
 		return e.NotFoundError("Session not found", err)
 	}
+	if sessionRec.GetString("user") != e.Auth.Id {
+		return e.NotFoundError("Session not found", nil)
+	}
 
 	personaRec, err := e.App.FindRecordById("personas", sessionRec.GetString("persona"))
 	if err != nil {
@@ -198,16 +196,45 @@ func HandleSendMessage(e *core.RequestEvent) error {
 		json.Unmarshal([]byte(raw), &personaConfig)
 	}
 	personaConfig.Name = personaRec.GetString("name")
-	personaConfig.VoiceDirective = personaConfig.VoiceDirective
+	personaConfig.Archetype = personaRec.GetString("archetype")
+	personaConfig.Bio = personaRec.GetString("bio")
 
 	var state models.SessionState
 	if raw := sessionRec.GetString("current_state_json"); raw != "" {
 		json.Unmarshal([]byte(raw), &state)
 	}
 
-	result, err := engine.RunDateTurn(e.App, sessionID, personaConfig, state, sessionRec.GetString("scenario"), userContent)
+	// Newest-first so the most recent 10 messages are captured, then walked
+	// oldest→newest to build the LLM history in the right order and to pick up
+	// the latest persona thought for judge continuity.
+	dbMessages, _ := e.App.FindRecordsByFilter("messages", fmt.Sprintf("session='%s'", sessionID), "-created", 10, 0)
+	var history []engine.ChatMessage
+	var lastThought string
+	for i := len(dbMessages) - 1; i >= 0; i-- {
+		m := dbMessages[i]
+		role := "user"
+		if m.GetString("sender") == "persona" {
+			role = "assistant"
+			if t := m.GetString("thought_monologue"); t != "" && !strings.HasPrefix(t, "Error during judgment") {
+				lastThought = t
+			}
+		}
+		history = append(history, engine.ChatMessage{
+			Role:    role,
+			Content: m.GetString("content"),
+		})
+	}
+
+	result, err := engine.RunDateTurn(e.Request.Context(), engine.TurnInput{
+		PersonaConfig: personaConfig,
+		State:         state,
+		Scenario:      sessionRec.GetString("scenario"),
+		UserContent:   userContent,
+		History:       history,
+		LastThought:   lastThought,
+	})
 	if err != nil {
-		return e.InternalServerError("Pipeline error", err)
+		return e.InternalServerError("The date hit a snag (persona generation failed) — please try again.", err)
 	}
 
 	newStateJSON, _ := json.Marshal(result.NewState)
@@ -245,6 +272,7 @@ func HandleSendMessage(e *core.RequestEvent) error {
 			"Thought":        result.ThoughtMonologue,
 			"State":          result.NewState,
 			"SessionID":      sessionID,
+			"Now":            time.Now().Format("3:04 PM"),
 		})
 	}
 

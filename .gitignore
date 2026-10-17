@@ -1,0 +1,10 @@
+# local artifacts
+*.exe
+*.exe~
+*.zip
+*.log
+cookies*.txt
+codebase_dump.txt
+
+# runtime databases (PocketBase)
+pb_data/

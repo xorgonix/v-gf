@@ -5,11 +5,12 @@
             {{ range .Messages }}
             {{ if eq .Sender "user" }}
             <div class="chat chat-end">
+                <div class="chat-header text-xs opacity-50 mb-1">{{ .CreatedAt }}</div>
                 <div class="chat-bubble chat-bubble-primary">{{ .Content }}</div>
             </div>
             {{ else }}
             <div class="chat chat-start">
-                <div class="chat-header text-xs opacity-50 mb-1">{{ $.PersonaName }}</div>
+                <div class="chat-header text-xs opacity-50 mb-1">{{ $.PersonaName }} · {{ .CreatedAt }}</div>
                 <div class="chat-bubble">{{ .Content }}</div>
             </div>
             {{ end }}
@@ -19,12 +20,19 @@
         <form hx-post="/session/{{ .SessionID }}/message"
               hx-target="#chat-messages"
               hx-swap="beforeend"
-              hx-on::after-request="this.reset()"
+              hx-indicator="#send-indicator"
+              hx-on::after-request="if(event.detail.successful){this.querySelector('textarea').value='';this.querySelector('textarea').style.height='auto'}"
               class="flex gap-2 mt-4 pt-2 border-t border-base-300">
-            <input type="text" name="content" placeholder="Say something..." required
-                   class="input input-bordered flex-grow" autocomplete="off"
-                   hx-disable="after-request" />
-            <button type="submit" class="btn btn-primary">Send</button>
+            <textarea name="content" placeholder="Say something..." required rows="1"
+                      class="textarea textarea-bordered flex-grow resize-none" autocomplete="off"
+                      maxlength="500"
+                      hx-disable="after-request"
+                      oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,120)+'px'"
+                      onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();this.form.requestSubmit()}"></textarea>
+            <button type="submit" class="btn btn-primary relative">
+                <span id="send-indicator" class="loading loading-spinner loading-sm htmx-indicator"></span>
+                <span class="htmx-indicator-text">Send</span>
+            </button>
         </form>
     </div>
 
@@ -82,5 +90,16 @@
     #chat-messages::-webkit-scrollbar { width: 4px; }
     #chat-messages::-webkit-scrollbar-track { background: transparent; }
     #chat-messages::-webkit-scrollbar-thumb { background-color: rgba(128,128,128,0.3); border-radius: 2px; }
+    textarea { max-height: 120px; }
+    .htmx-indicator { display: none; }
+    .htmx-request .htmx-indicator { display: inline-block; }
+    .htmx-request .htmx-indicator-text { display: none; }
 </style>
+<script>
+    document.addEventListener('htmx:afterSwap', function(e) {
+        if (e.detail.target.id === 'chat-messages') {
+            e.detail.target.scrollTop = e.detail.target.scrollHeight;
+        }
+    });
+</script>
 {{ end }}

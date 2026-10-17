@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	pf "github.com/lalolv/PocketFlowGo"
 	"virtual-date-copilot/internal/models"
@@ -11,6 +12,9 @@ import (
 
 const maxInt = 10
 const minInt = 0
+
+const judgeTemperature = 0.2
+const generatorTemperature = 0.85
 
 func clampInt(v int) int {
 	if v > maxInt {
@@ -22,9 +26,21 @@ func clampInt(v int) int {
 	return v
 }
 
+// extractJSONObject pulls the first {...} block out of a raw LLM response so
+// chatty judge models that prepend or append prose still parse.
+func extractJSONObject(s string) string {
+	start := strings.Index(s, "{")
+	end := strings.LastIndex(s, "}")
+	if start >= 0 && end > start {
+		return s[start : end+1]
+	}
+	return s
+}
+
 type JudgeInput struct {
-	UserContent string
-	State       models.SessionState
+	UserContent     string
+	State           models.SessionState
+	PreviousThought string
 }
 
 type JudgeOutput struct {
@@ -32,8 +48,8 @@ type JudgeOutput struct {
 }
 
 type MutatorInput struct {
-	State  models.SessionState
-	Delta  models.ChemistryDelta
+	State models.SessionState
+	Delta models.ChemistryDelta
 }
 
 type MutatorOutput struct {
@@ -52,51 +68,64 @@ type PersistInput struct {
 	Delta           models.ChemistryDelta
 }
 
-func RunDateTurn(app interface{}, sessionID string, personaConfig models.PersonaConfig, state models.SessionState, scenario string, userContent string) (*models.FlowResult, error) {
+// TurnInput describes everything one conversational turn needs.
+type TurnInput struct {
+	PersonaConfig models.PersonaConfig
+	State         models.SessionState
+	Scenario      string
+	UserContent   string
+	History       []ChatMessage
+	LastThought   string
+}
+
+func RunDateTurn(ctx context.Context, in TurnInput) (*models.FlowResult, error) {
 	shared := pf.Shared{
-		"app":            app,
-		"sessionID":      sessionID,
-		"userContent":    userContent,
-		"scenario":       scenario,
-		"personaConfig":  personaConfig,
-		"state":          state,
+		"userContent":     in.UserContent,
+		"scenario":        in.Scenario,
+		"personaConfig":   in.PersonaConfig,
+		"state":           in.State,
+		"previousThought": in.LastThought,
 	}
 
 	judgeNode := pf.NewFuncNodeFull(
 		func(s pf.Shared) (any, error) {
 			return JudgeInput{
-				UserContent: s["userContent"].(string),
-				State:       s["state"].(models.SessionState),
+				UserContent:     s["userContent"].(string),
+				State:           s["state"].(models.SessionState),
+				PreviousThought: s["previousThought"].(string),
 			}, nil
 		},
 		func(p any) (any, error) {
 			input := p.(JudgeInput)
-			systemPrompt := CompileChemistryPrompt(input.State)
-			messages := []ChatMessage{
-				{Role: "user", Content: fmt.Sprintf("User's message: %s", input.UserContent)},
-			}
+			systemPrompt := CompileChemistryPrompt(input.State, input.PreviousThought)
+			judgeMessages := make([]ChatMessage, len(in.History))
+			copy(judgeMessages, in.History)
+			judgeMessages = append(judgeMessages, ChatMessage{
+				Role:    "user",
+				Content: fmt.Sprintf("User's message: %s", input.UserContent),
+			})
 
-			resp, err := CallLLM(context.Background(), systemPrompt, messages, 1000)
+			resp, err := CallLLMJudge(ctx, systemPrompt, judgeMessages, 1000, judgeTemperature)
 			if err != nil {
 				return JudgeOutput{
 					Delta: models.ChemistryDelta{
-						DeltaWarmth:    0,
+						DeltaWarmth:     0,
 						DeltaTrust:      0,
 						DeltaFlirtation: 0,
-						DeltaIrritation:  0,
-						Thought:          fmt.Sprintf("Error during judgment: %v", err),
+						DeltaIrritation: 0,
+						Thought:         fmt.Sprintf("Error during judgment: %v", err),
 					},
 				}, nil
 			}
 
 			var delta models.ChemistryDelta
-			if err := json.Unmarshal([]byte(resp), &delta); err != nil {
+			if err := json.Unmarshal([]byte(extractJSONObject(resp)), &delta); err != nil {
 				delta = models.ChemistryDelta{
-					DeltaWarmth:    0,
+					DeltaWarmth:     0,
 					DeltaTrust:      0,
 					DeltaFlirtation: 0,
-					DeltaIrritation:  0,
-					Thought:          resp,
+					DeltaIrritation: 0,
+					Thought:         strings.TrimSpace(resp),
 				}
 			}
 
@@ -151,13 +180,16 @@ func RunDateTurn(app interface{}, sessionID string, personaConfig models.Persona
 		func(p any) (any, error) {
 			input := p.(GeneratorInput)
 			systemPrompt := CompileDatePrompt(input.Config, input.State, input.Scenario)
-			messages := []ChatMessage{
-				{Role: "user", Content: "Continue the conversation naturally."},
-			}
+			genMessages := make([]ChatMessage, len(in.History))
+			copy(genMessages, in.History)
+			genMessages = append(genMessages, ChatMessage{
+				Role:    "user",
+				Content: in.UserContent,
+			})
 
-			resp, err := CallLLM(context.Background(), systemPrompt, messages, 2000)
+			resp, err := CallLLM(ctx, systemPrompt, genMessages, 2000, generatorTemperature)
 			if err != nil {
-				return fmt.Sprintf("Error: %v", err), nil
+				return nil, fmt.Errorf("persona generation failed: %w", err)
 			}
 			return resp, nil
 		},

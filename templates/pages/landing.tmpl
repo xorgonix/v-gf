@@ -1,4 +1,9 @@
 {{ define "content" }}
+{{ if .Success }}
+<div class="alert alert-success mb-6 max-w-2xl mx-auto">
+    <span>{{ .Success }}</span>
+</div>
+{{ end }}
 <div class="text-center max-w-5xl mx-auto">
     <h1 class="text-4xl md:text-5xl font-bold mb-4">🥂 Virtual Date Simulator</h1>
     <p class="text-xl text-base-content/70 mb-8 max-w-2xl mx-auto">

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -24,21 +25,39 @@ type LLMResponse struct {
 			Content string `json:"content"`
 		} `json:"message"`
 	} `json:"choices"`
+	Usage *struct {
+		PromptTokens     int `json:"prompt_tokens"`
+		CompletionTokens int `json:"completion_tokens"`
+		TotalTokens      int `json:"total_tokens"`
+	} `json:"usage"`
 	Error *struct {
 		Message string `json:"message"`
 	} `json:"error"`
 }
 
-func CallLLM(ctx context.Context, systemPrompt string, messages []ChatMessage, maxTokens int) (string, error) {
+func CallLLM(ctx context.Context, systemPrompt string, messages []ChatMessage, maxTokens int, temperature float64) (string, error) {
+	return callLLMWithModel(ctx, "", systemPrompt, messages, maxTokens, temperature)
+}
+
+func CallLLMJudge(ctx context.Context, systemPrompt string, messages []ChatMessage, maxTokens int, temperature float64) (string, error) {
+	return callLLMWithModel(ctx, "judge", systemPrompt, messages, maxTokens, temperature)
+}
+
+func callLLMWithModel(ctx context.Context, modelOverride string, systemPrompt string, messages []ChatMessage, maxTokens int, temperature float64) (string, error) {
 	cfg, err := config.Load()
 	if err != nil {
 		return "", fmt.Errorf("failed to load config: %w", err)
 	}
 
+	model := cfg.Model
+	if modelOverride == "judge" {
+		model = cfg.JudgeModel
+	}
+
 	reqBody := map[string]any{
-		"model":       cfg.Model,
+		"model":       model,
 		"messages":    append([]ChatMessage{{Role: "system", Content: systemPrompt}}, messages...),
-		"temperature": 0.85,
+		"temperature": temperature,
 		"max_tokens":  maxTokens,
 	}
 
@@ -56,6 +75,7 @@ func CallLLM(ctx context.Context, systemPrompt string, messages []ChatMessage, m
 	req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
 
 	client := &http.Client{Timeout: 300 * time.Second}
+	start := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("LLM request failed: %w", err)
@@ -66,6 +86,7 @@ func CallLLM(ctx context.Context, systemPrompt string, messages []ChatMessage, m
 	if err != nil {
 		return "", fmt.Errorf("failed to read response: %w", err)
 	}
+	elapsed := time.Since(start)
 
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("LLM API error %d: %s", resp.StatusCode, string(body))
@@ -74,6 +95,14 @@ func CallLLM(ctx context.Context, systemPrompt string, messages []ChatMessage, m
 	var llmResp LLMResponse
 	if err := json.Unmarshal(body, &llmResp); err != nil {
 		return "", fmt.Errorf("failed to parse response: %w", err)
+	}
+
+	if llmResp.Usage != nil {
+		log.Printf("[LLM] model=%s time=%s prompt_tokens=%d completion_tokens=%d total_tokens=%d",
+			model, elapsed.Round(time.Millisecond),
+			llmResp.Usage.PromptTokens, llmResp.Usage.CompletionTokens, llmResp.Usage.TotalTokens)
+	} else {
+		log.Printf("[LLM] model=%s time=%s", model, elapsed.Round(time.Millisecond))
 	}
 
 	if len(llmResp.Choices) == 0 {
